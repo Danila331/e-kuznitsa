@@ -59,6 +59,30 @@ python3 backend/local_sirius.py --sku "$SKU1" --sku "$SKU2" --search-sku "$SKU2"
 
 Подставьте SKU из поля «История покупок». Скрипт использует тот же локальный сервис, ждёт итог фонового поиска и отдаёт JSON с `protocolTop3`, карточками `items` и журналом. Кнопка копирования `curl` передаёт выбранные покупки и товар для веб-поиска. Порты задаются через `SIRIUS_PORT`, `STUDIO_API_PORT` и `STUDIO_WEB_PORT`.
 
+## Развёртывание на Railway
+
+Один контейнер запускает production-сборку студии на `0.0.0.0:$PORT`. Next.js проксирует `/api/` в студию на `127.0.0.1:8772`. Sirius слушает `127.0.0.1:8765`, а Qwen запускается на CPU внутри контейнера. Допустимый HTTPS-адрес студии берётся из `RAILWAY_PUBLIC_DOMAIN`. Для своего домена задайте `STUDIO_PUBLIC_ORIGIN=https://example.com`.
+
+Подготовьте временный каталог загрузки из корня репозитория. В `SIRIUS_AGGREGATE` и `SIRIUS_BENCHMARK_REPORT` укажите абсолютные пути к подготовленному агрегированному SQLite и отчёту бэктеста.
+
+```sh
+stage=$(mktemp -d)
+git archive HEAD | tar -xf - -C "$stage"
+mkdir -p "$stage/sirius/data"
+install -m 0644 "$SIRIUS_AGGREGATE" "$stage/sirius/data/catalog.sqlite3"
+install -m 0644 "$SIRIUS_BENCHMARK_REPORT" "$stage/sirius/data/benchmark.json"
+railway up "$stage" --path-as-root --no-gitignore --project "$RAILWAY_PROJECT_ID" \
+  --environment "$RAILWAY_ENVIRONMENT" --service "$RAILWAY_SERVICE"
+```
+
+SQLite и JSON отчёта остаются в приватном контексте сборки и исключены из Git. `.railwayignore` ограничивает загрузку файлами приложения и этими двумя артефактами. Dockerfile скачивает опубликованный CPU-релиз llama.cpp b12758 и открытую модель Qwen2.5-1.5B-Instruct Q4_K_M, сверяя SHA-256 обоих файлов.
+
+Railway проверяет готовность через публичный маршрут `GET /api/health`. Ответ `200` означает, что Sirius загрузил каталог из 817 SKU, Qwen ответила на запрос готовности и агрегаты бэктеста прошли проверку. Ожидаемый ответ:
+
+```json
+{"ok":true,"mode":"local-sirius","model":"Qwen2.5-1.5B-Instruct · Q4_K_M","products":817}
+```
+
 ## Архитектура и оценка
 
 Подробности реализации, процесс подготовки товарного графа для пилота и правила бэктеста описаны в [архитектуре](docs/architecture.md).

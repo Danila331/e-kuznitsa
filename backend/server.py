@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import engine
 from benchmark_report import report as benchmark_report
-from local_sirius import LOCAL_HISTORY_LIMIT, LocalSirius, UpstreamError, valid_job_id
+from local_sirius import LOCAL_HISTORY_LIMIT, LocalSirius, UpstreamError, upstream, valid_job_id
 
 
 def loopback_authority(url):
@@ -44,6 +44,7 @@ def allowed_request(host, origin, public_origin):
 class Server(ThreadingHTTPServer):
     def __init__(self, port, local_sirius=False):
         self.public_origin = configured_origin(os.getenv('STUDIO_PUBLIC_ORIGIN'))
+        self.public_readiness = os.getenv('STUDIO_PUBLIC_READINESS') == '1'
         self.adapter = LocalSirius() if local_sirius else None
         super().__init__(('127.0.0.1', port), Handler)
 
@@ -87,6 +88,21 @@ class Handler(BaseHTTPRequestHandler):
         if method in ('GET', 'HEAD'):
             if path == '/healthz':
                 return 200, {'ok': True, 'mode': 'local-sirius' if adapter else 'synthetic'}
+            if path == '/api/health':
+                if not adapter:
+                    return 503, {'ok': False, 'mode': 'synthetic'}
+                ready = upstream('/readyz')
+                model = ready.get('model')
+                products = ready.get('products')
+                if not ready.get('model_ready') or not model or not products:
+                    return 503, {'ok': False, 'mode': 'local-sirius'}
+                if self.server.public_readiness and (products != 817 or model != 'Qwen2.5-1.5B-Instruct · Q4_K_M'):
+                    return 503, {'ok': False, 'mode': 'local-sirius'}
+                try:
+                    benchmark_report()
+                except (OSError, ValueError, KeyError, TypeError):
+                    return 503, {'ok': False, 'mode': 'local-sirius'}
+                return 200, {'ok': True, 'mode': 'local-sirius', 'model': model, 'products': products}
             if path == '/api/benchmark':
                 try:
                     return 200, benchmark_report()
@@ -129,7 +145,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             origin = self.headers.get('Origin')
             host = self.headers.get('Host', '')
-            if not allowed_request(host, origin, self.server.public_origin):
+            if self.server.public_readiness:
+                host = self.headers.get('X-Forwarded-Host') or host
+            railway_probe = (self.server.public_readiness and host.lower() == 'healthcheck.railway.app'
+                             and not origin and method in ('GET', 'HEAD')
+                             and self.path.partition('?')[0] == '/api/health')
+            if not railway_probe and not allowed_request(host, origin, self.server.public_origin):
                 status, obj = 403, {'error': 'Адрес запроса не разрешён для этой студии.'}
             else:
                 status, obj = self.dispatch(method)

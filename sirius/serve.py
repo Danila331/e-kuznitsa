@@ -134,7 +134,10 @@ class App:
         if method=='GET':
             if path in ('/healthz','/readyz'):
                 available=self.model.installed and len(self.listing)>0
-                return (200 if path=='/healthz' or available else 503), {'up':True,'model_available':self.model.installed,'products':len(self.listing)}
+                health = {'up': True, 'model_available': self.model.installed, 'products': len(self.listing)}
+                if path == '/readyz':
+                    health.update(model=getattr(self.model, 'label', MODEL), model_ready=self.model.ready())
+                return (200 if path == '/healthz' or available else 503), health
             if path=='/api/status':
                 return 200, {'version':2,'release':VERSION,'multiHistory':True,'model':getattr(self.model, 'label', MODEL),'live':self.model.installed,'total':len(self.listing),'warm':sum(v['warm'] for v in self.listing)}
             if path=='/api/products':
@@ -204,6 +207,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('--port',type=int,default=8765)
     p.add_argument('--model');p.add_argument('--llama-server')
+    p.add_argument('--warm-model', action='store_true', help='Load the local model before opening the API.')
     args=p.parse_args()
     if not 1 <= args.port <= 65535:
         p.error('--port must be between 1 and 65535')
@@ -214,12 +218,19 @@ def main():
     atexit.register(model.stop)
     app=App(model,args.port,os.getenv('SIRIUS_PUBLIC_ORIGIN'))
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
+    def exit_signal(signum,frame):raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM,exit_signal)
+    if args.warm_model:
+        try:
+            model.start()
+        except KeyboardInterrupt:
+            return
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from None
     try:
         srv=create_server(app,host='127.0.0.1',port=args.port,threads=6,channel_timeout=45,connection_limit=64,max_request_body_size=MAX_REQUEST_BYTES,max_request_header_size=16384)
     except OSError as exc:
         raise SystemExit(f'Порт {args.port} недоступен. Выберите другой порт для движка и задайте SIRIUS_PORT студии. Причина: {exc}') from None
-    def exit_signal(signum,frame):raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM,exit_signal)
     print(f'http://127.0.0.1:{args.port}/api/status',flush=True)
     try:srv.run()
     except KeyboardInterrupt:pass

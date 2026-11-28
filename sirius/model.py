@@ -25,6 +25,16 @@ class LocalModel:
 
     @property
     def installed(self):return bool(self.binary and self.weights and self.binary.is_file() and self.weights.is_file())
+    def ready(self):
+        if not self.proc or self.proc.poll() is not None:
+            return False
+        try:
+            request = Request(self.endpoint + '/health', headers={'Authorization': 'Bearer ' + self.token})
+            with urlopen(request, timeout=1) as response:
+                return response.status == 200
+        except OSError:
+            return False
+
     def start(self):
         if self.proc and self.proc.poll() is None:return
         if not self.installed:raise RuntimeError('Локальная LLM не установлена.')
@@ -35,10 +45,9 @@ class LocalModel:
         self.proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         until=time.monotonic()+65
         while time.monotonic()<until and self.proc.poll() is None:
-            try:
-                with urlopen(Request(self.endpoint+'/health',headers={'Authorization':'Bearer '+self.token}),timeout=1) as r:
-                    if r.status==200:return
-            except OSError:time.sleep(.25)
+            if self.ready():
+                return
+            time.sleep(.25)
         self.stop();raise RuntimeError('llama.cpp не запустился.')
     def ask(self,system,data,schema):
         with self.lock:
