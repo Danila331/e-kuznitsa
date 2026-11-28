@@ -171,7 +171,7 @@ def mentions(text,anchor,pagehost):
     for j in range(len(keys)):
         for n in (3,2,1):
             phrase=tuple(keys[j:j+n])
-            if len(phrase)!=n or phrase not in index or set(phrase)&owned:continue
+            if len(phrase)!=n or phrase not in index or set(phrase)<=owned:continue
             label,slug=index[phrase]
             if not set(phrase)-COMMON or not terms(label):continue
             publisher_boost=5 if len(slug)>3 and slug in pagehost else 0
