@@ -115,7 +115,26 @@ def offer(record, anchor, *, live):
 
 
 def trace_labels(events):
-    return [f"{TRACE_STAGES.get(event.get('kind'), 'Поиск')} · {event['text']}" for event in events if isinstance(event, dict) and event.get('text')]
+    lines = []
+    for event in events:
+        if not isinstance(event, dict) or not event.get('text'):
+            continue
+        text = f"{TRACE_STAGES.get(event.get('kind'), 'Поиск')} · {event['text']}"
+        if event.get('kind') == 'engine' and event.get('errors'):
+            problems = []
+            for issue in event['errors'][:3]:
+                issue = str(issue)
+                code = re.search(r'HTTP (\d{3})', issue)
+                if code:
+                    problems.append('HTTP ' + code[1])
+                elif 'органическ' in issue:
+                    problems.append('нет органических результатов')
+                elif 'timeout' in issue.lower() or 'timed out' in issue.lower():
+                    problems.append('истекло время ожидания')
+            if problems:
+                text += ' (' + ', '.join(dict.fromkeys(problems)) + ')'
+        lines.append(text)
+    return lines
 
 
 @dataclass(frozen=True)

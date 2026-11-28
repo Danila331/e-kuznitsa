@@ -64,6 +64,8 @@ COPY sirius/*.py sirius/
 COPY sirius/benchmark/ sirius/benchmark/
 COPY --chmod=0444 sirius/data/catalog.sqlite3 sirius/data/benchmark.json sirius/data/
 COPY deploy/start.sh deploy/start.sh
-RUN mkdir -p /app/web/.next/cache && chown 65532:65532 /app/web/.next/cache
+RUN mkdir -p /app/web/.next/cache && chown 65532:65532 /app/web/.next/cache \
+    && chmod 0555 /app/sirius/data && chmod 0444 /app/sirius/data/catalog.sqlite3 /app/sirius/data/benchmark.json
 USER 65532:65532
+RUN python -c "import json,sqlite3,os; db=sqlite3.connect('file:'+os.environ['SIRIUS_CATALOG']+'?mode=ro',uri=True); assert db.execute('select count(*) from product').fetchone()[0]==817; assert len(json.load(open(os.environ['SIRIUS_BENCHMARK']))['metrics'])==18"
 ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/bin/bash", "/app/deploy/start.sh"]

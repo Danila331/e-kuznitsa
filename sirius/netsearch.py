@@ -1,9 +1,10 @@
 """Live organic web search and bounded, public-only HTTPS document reading."""
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from urllib.parse import urlsplit, urlunsplit, urlencode, urljoin, quote
-import hashlib, io, ipaddress, re, socket, ssl, time
+import gzip, hashlib, io, ipaddress, re, socket, ssl, time
+import zlib
 from xml.etree import ElementTree
 
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -16,7 +17,7 @@ def host(url):
     return (urlsplit(url).hostname or '').casefold()
 def https_url(url):
     p=urlsplit(url)
-    if p.scheme!='https' or not p.hostname or p.username or p.password or p.port not in (None,443):
+    if p.scheme!='https' or not p.hostname or p.username is not None or p.password is not None or p.port not in (None,443):
         raise ValueError('Нужен публичный HTTPS-адрес')
     if '.' not in p.hostname or p.hostname.endswith(('.localhost','.local','.internal','.test')):
         raise ValueError('Непубличный адрес')
@@ -38,13 +39,15 @@ class PublicConnection(HTTPSConnection):
             plain.close()
             raise
 
-def fetch(url,limit=2_700_000,timeout=7,allow_pdf=False):
+def fetch(url,limit=2_700_000,timeout=7,allow_pdf=False,*,user_agent=UA,allow_url=None,allow_gzip=False):
     for _ in range(4):
         p=https_url(url)
+        if allow_url is not None and not allow_url(url):
+            raise ValueError('Адрес исключён политикой источника')
         conn=PublicConnection(p.hostname.encode('idna').decode(),timeout=timeout,context=CONTEXT)
         try:
             path=quote(p.path or '/',safe="/%:@!$&'()*+,;=-._~")
-            conn.request('GET',path+('?' + p.query if p.query else ''),headers={'User-Agent':UA,'Accept-Language':'ru,en;q=0.7','Accept-Encoding':'identity','Accept':'text/html,application/rss+xml,application/xml,text/plain;q=.9,*/*;q=.1'})
+            conn.request('GET',path+('?' + p.query if p.query else ''),headers={'User-Agent':user_agent,'Accept-Language':'ru,en;q=0.7','Accept-Encoding':'identity','Accept':'text/html,application/rss+xml,application/xml,text/plain;q=.9,*/*;q=.1'})
             resp=conn.getresponse()
             if resp.status in (301,302,303,307,308):
                 location=resp.getheader('Location')
@@ -56,8 +59,15 @@ def fetch(url,limit=2_700_000,timeout=7,allow_pdf=False):
                 raw=resp.read(limit+1)
                 if len(raw)>limit:raise ValueError('PDF превышает лимит чтения')
                 return raw,url
-            if not any(x in content for x in ('html','text/','xml')):raise ValueError('Формат страницы не поддерживается')
+            compressed=allow_gzip and ('gzip' in content or p.path.endswith('.xml.gz') or resp.getheader('Content-Encoding')=='gzip')
+            if not compressed and not any(x in content for x in ('html','text/','xml')):raise ValueError('Формат страницы не поддерживается')
             raw=resp.read(limit+1)
+            if compressed and raw.startswith(b'\x1f\x8b'):
+                try:
+                    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+                        raw=stream.read(limit+1)
+                except (EOFError, zlib.error) as exc:
+                    raise ValueError('Сжатая карта превышает лимит или повреждена') from exc
             # A document can contain large scripts after its article; parse only a bounded prefix.
             match=re.search(rb'charset=["\x27]?([\w-]+)',raw[:5000],re.I)
             enc=resp.headers.get_content_charset() or (match.group(1).decode() if match else 'utf-8')
@@ -100,7 +110,7 @@ def search(query):
                 if len(hits)==8:break
             if hits:return dict(query=query,engine=provider,results=hits,errors=errors)
             errors.append(provider+': нет органических результатов')
-        except (OSError,ValueError,LookupError,ElementTree.ParseError) as exc:errors.append(provider+': '+str(exc)[:85])
+        except (OSError,HTTPException,ValueError,LookupError,ElementTree.ParseError) as exc:errors.append(provider+': '+str(exc)[:85])
     return dict(query=query,engine='',results=[],errors=errors)
 
 class Article(HTMLParser):
@@ -132,9 +142,9 @@ class Article(HTMLParser):
     def paragraphs(self):
         self.flush()
         return list(dict.fromkeys(x for x in self.lines if len(x)>=12))
-def read_page(row):
+def read_page(row,**fetch_options):
     try:
-        markup,url=fetch(row['url'],limit=4_500_000,allow_pdf=True)
+        markup,url=fetch(row['url'],limit=4_500_000,allow_pdf=True,**fetch_options)
         if isinstance(markup,bytes):
             try:from pypdf import PdfReader
             except ImportError:raise ValueError('Для чтения PDF нужен pypdf')
@@ -153,4 +163,4 @@ def read_page(row):
         ps=article.paragraphs()
         if len(' '.join(ps))<80:raise ValueError('Недостаточно текста')
         return dict(url=url,title=clean(article.title)[:200] or row['title'],paragraphs=ps,heading=clean(article.heading)[:225],hash=hashlib.sha256(markup.encode()).hexdigest())
-    except (ValueError,OSError,LookupError) as ex:return dict(url=row['url'],title=row['title'],error=str(ex)[:120])
+    except (ValueError,OSError,HTTPException,LookupError) as ex:return dict(url=row['url'],title=row['title'],error=str(ex)[:120])

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
 from netsearch import clean,host,words,search,read_page
+from vendor_search import read_vendor_page,search_vendor_pages,url_key
 from catalog import OwnedOffers,terms,offers_for,mentions,key_token,specific,exact_name
 from guards import controls,identity_matches,product_identity,shop_scope_valid,statements,version_conflict
 
@@ -119,64 +120,26 @@ def requires_support(paragraphs):
     return False
 
 
-def discover(product,segment,intent,ask,event,units=None,*,owned=()):
-    trace=[];started=time.monotonic();cards=[];chosen_products=set();chosen_groups=set()
-    excluded = OwnedOffers((product, *owned))
-    def log(kind,msg,**fields):
-        e=dict(kind=kind,text=msg,**fields);trace.append(e);event(e)
-    def finish(status,detail):
-        return dict(status=status,detail=detail,cards=cards,trace=trace,
-                    checkedAt=datetime.now(timezone.utc).isoformat(timespec='seconds'),duration=round(time.monotonic()-started,1))
-    if units==0 and intent=='backup':
-        return finish('abstain','Для указанной задачи почта не используется. Выберите другое направление, если требуется другой вид защиты.')
-    log('plan','LLM формулирует запрос по выбранному товару')
-    name,queries=form_queries(product,intent,ask)
-    if not identity_matches(public_title(product),name):
-        return finish('abstain','Публичное имя товара для проверки связи не подтверждено.')
-    for q in queries:log('query',q,origin='LLM' if q==queries[0] else 'расширение запроса')
-    with ThreadPoolExecutor(max_workers=2) as pool:responses=list(pool.map(search,queries))
-    if intent=='auto':
-        # An additional query follows the product class visible in the live SERP, never a fixed vendor or target.
-        context=name+' '+' '.join(r['title'] for resp in responses for r in resp['results'][:4])
-        follow=None
-        for pattern,tail in [(r'почт|совместной работы|workspace|коммуникаци','резервное копирование почты совместимость'),(r'сапр|3d|моделирован','прикладные модули библиотеки совместимые'),(r'ибп|принтер|сканер','совместимые расходные материалы модель'),(r'крипто|сертифика|подпис|токен','совместимость поддерживаемые программы для электронной подписи')]:
-            if re.search(pattern,context,re.I):follow=name+' '+tail;break
-        if follow and follow not in queries:
-            log('query',follow,origin='по теме найденных страниц');responses.append(search(follow))
-    options=[];seen=set()
-    for response in responses:
-        log('engine',f"{response['engine'] or 'Поисковики'} · результатов: {len(response['results'])}",errors=response['errors'])
-        for row in response['results']:
-            if row['url'] in seen:continue
-            seen.add(row['url']);log('found',row['title'],url=row['url'])
-            if publisher(row['url']):options.append(row)
-    if not seen:return finish('unavailable','Поисковики не вернули результатов. Можно повторить запрос или сменить тему.')
-    if not options:return finish('abstain','Найдены страницы, но ни один издатель не подтверждён как первоисточник для автоматической рекомендации.')
-    selected=[];domains={}
-    def priority(row):
-        title=row['title'].lower()
-        score=2*bool(CUES.search(title))+len(stems(INTENTS[intent]) & stems(title))
-        score+=2*bool(re.search(r'резервн|восстанов|совместим|библиотек|расширен|интеграц',title))
-        score-=3*(urlsplit(row['url']).path in ('','/'))
-        score-=2*bool(re.search(r'быстрый старт|скачать суперапп|цены на тарифы',title))
-        return score
-    for row in sorted(options,key=priority,reverse=True):
-        h=host(row['url'])
-        if domains.get(h,0)>=2:continue
-        selected.append(row);domains[h]=domains.get(h,0)+1
-        if len(selected)==8:break
+def read_sources(selected,name,intent,log,reader):
+    if not selected:
+        return 0, []
     log('read','Открываем найденные первоисточники')
     pooltexts=[];goodpages=0
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for page in pool.map(read_page,selected):
+        for page in pool.map(reader,selected):
             if 'error' in page or not publisher(page['url']):
                 log('skipped',page.get('error','Редирект за пределы проверенных издателей'),url=page['url']);continue
             goodpages+=1
             matches=passages(page,name,intent)
             log('opened',page['title'],url=page['url'],matches=len(matches))
             if matches:pooltexts.append(matches)
-    if not goodpages:return finish('unavailable','Первоисточники найдены, но получить их текст не удалось.')
-    if not pooltexts:return finish('abstain','В открытых страницах не найден фрагмент, который связывает выбранный продукт с другим товаром.')
+    return goodpages,pooltexts
+
+
+def resolve_proofs(pooltexts,name,product,segment,intent,ask,log,units,excluded,started):
+    if not pooltexts:
+        return []
+    cards=[];chosen_products=set();chosen_groups=set()
     log('extract','LLM проверяет отношения в тексте открытых страниц')
     # Review different sources in small groups to fit a local model's context.
     hypotheses=[]
@@ -190,6 +153,8 @@ def discover(product,segment,intent,ask,event,units=None,*,owned=()):
                 if label.casefold() in seen_labels:continue
                 seen_labels.add(label.casefold())
                 hypotheses.append((proof,label,proof['score']+merit))
+    if not hypotheses:
+        return []
     hypotheses.sort(key=lambda v:-v[2])
     # Candidates are matched from live text against catalog names; no anchor-target pairs are stored.
     tried=set()
@@ -215,7 +180,9 @@ def discover(product,segment,intent,ask,event,units=None,*,owned=()):
             group=o['grp'] or o['id']
             if group in chosen_groups:continue
             live=read_page(dict(title=o['name'],url=o['url']))
-            if 'error' in live or host(live['url'])!='store.softline.ru' or not identity_matches(live.get('heading') or live['title'],target):
+            if 'error' in live:
+                log('skipped','Карточка магазина недоступна · '+live['error'],url=o['url']);continue
+            if host(live['url'])!='store.softline.ru' or not identity_matches(live.get('heading') or live['title'],target):
                 log('skipped','Карточка магазина не подтвердилась',url=o['url']);continue
             if live['url'].rstrip('/')!=o['url'].rstrip('/') and not re.search(r'(?:^|[-/])'+re.escape(o['id'])+r'/?$',urlsplit(live['url']).path):continue
             product_title=live.get('heading') or live['title'].split(' купить лицензию')[0].split(' купить по')[0][:210]
@@ -240,5 +207,81 @@ def discover(product,segment,intent,ask,event,units=None,*,owned=()):
             chosen_products.add(target.casefold());chosen_groups.add(group)
             break
         if len(cards)>=3:break
+    return cards
+
+
+def discover(product,segment,intent,ask,event,units=None,*,owned=()):
+    trace=[];started=time.monotonic();cards=[]
+    excluded = OwnedOffers((product, *owned))
+    def log(kind,msg,**fields):
+        e=dict(kind=kind,text=msg,**fields);trace.append(e);event(e)
+    def finish(status,detail):
+        return dict(status=status,detail=detail,cards=cards,trace=trace,
+                    checkedAt=datetime.now(timezone.utc).isoformat(timespec='seconds'),duration=round(time.monotonic()-started,1))
+    if units==0 and intent=='backup':
+        return finish('abstain','Для указанной задачи почта не используется. Выберите другое направление, если требуется другой вид защиты.')
+    log('plan','LLM формулирует запрос по выбранному товару')
+    name,queries=form_queries(product,intent,ask)
+    if not identity_matches(public_title(product),name):
+        return finish('abstain','Публичное имя товара для проверки связи не подтверждено.')
+    for q in queries:log('query',q,origin='LLM' if q==queries[0] else 'расширение запроса')
+    with ThreadPoolExecutor(max_workers=2) as pool:responses=list(pool.map(search,queries))
+    if intent=='auto':
+        # An additional query follows the product class visible in the live SERP, never a fixed vendor or target.
+        context=name+' '+' '.join(r['title'] for resp in responses for r in resp['results'][:4])
+        follow=None
+        for pattern,tail in [(r'почт|совместной работы|workspace|коммуникаци','резервное копирование почты совместимость'),(r'сапр|3d|моделирован','прикладные модули библиотеки совместимые'),(r'ибп|принтер|сканер','совместимые расходные материалы модель'),(r'крипто|сертифика|подпис|токен','совместимость поддерживаемые программы для электронной подписи')]:
+            if re.search(pattern,context,re.I):follow=name+' '+tail;break
+        if follow and follow not in queries:
+            queries.append(follow)
+            log('query',follow,origin='по типу товара и теме поиска')
+            if any(response['results'] for response in responses):
+                responses.append(search(follow))
+    options=[];seen=set()
+    for response in responses:
+        log('engine',f"{response['engine'] or 'Поисковики'} · результатов: {len(response['results'])}",errors=response['errors'])
+        for row in response['results']:
+            if row['url'] in seen:continue
+            seen.add(row['url']);log('found',row['title'],url=row['url'])
+            if publisher(row['url']):options.append(row)
+    selected=[];domains={}
+    def priority(row):
+        title=row['title'].lower()
+        score=2*bool(CUES.search(title))+len(stems(INTENTS[intent]) & stems(title))
+        score+=2*bool(re.search(r'резервн|восстанов|совместим|библиотек|расширен|интеграц',title))
+        score-=3*(urlsplit(row['url']).path in ('','/'))
+        score-=2*bool(re.search(r'быстрый старт|скачать суперапп|цены на тарифы',title))
+        return score
+    for row in sorted(options,key=priority,reverse=True):
+        h=host(row['url'])
+        if domains.get(h,0)>=2:continue
+        selected.append(row);domains[h]=domains.get(h,0)+1
+        if len(selected)==8:break
+    goodpages,pooltexts=read_sources(selected,name,intent,log,read_page)
+    cards=resolve_proofs(pooltexts,name,product,segment,intent,ask,log,units,excluded,started)
+    if not cards:
+        fallback=search_vendor_pages(name,queries)
+        attempted={url_key(row['url']) for row in selected}
+        rows=[row for row in fallback['results'] if url_key(row['url']) not in attempted]
+        log('engine',f"{fallback['engine']} · результатов: {len(rows)} · страниц в индексе: {fallback['indexed']}",
+            errors=fallback['errors'],sources=fallback['sources'])
+        for row in rows:
+            log('found',row['title'],url=row['url'])
+        read_count,pooltexts=read_sources(rows,name,intent,log,read_vendor_page)
+        goodpages+=read_count
+        cards=resolve_proofs(pooltexts,name,product,segment,intent,ask,log,units,excluded,started)
+        if not cards and fallback['errors']:
+            reasons = {}
+            for reason in fallback['errors']:
+                domain = re.split(r'[/ ]|: ', reason, maxsplit=1)[0]
+                reasons.setdefault(domain, reason)
+            for reason in list(reasons.values())[:4]:
+                log('skipped', reason)
+        if not goodpages:
+            if not fallback['indexed']:
+                return finish('unavailable','Поисковики не дали пригодных источников, а карты производителей недоступны. Причины указаны в ходе поиска.')
+            if selected or rows:
+                return finish('unavailable','Первоисточники найдены, но получить их текст не удалось. Причины указаны в ходе поиска.')
+            return finish('abstain','В поисковиках и картах производителей не найдены подходящие страницы для выбранного товара.')
     if cards:return finish('ok','Найдены подтверждения в открытых источниках и карточки торгового каталога.')
     return finish('abstain','Поиск выполнен. Подтверждённая пара «связь в первоисточнике + доступная карточка для этого сегмента» не найдена.')
