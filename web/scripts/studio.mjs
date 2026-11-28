@@ -36,4 +36,4 @@ function launch(command, args, cwd) {
 process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
 launch(python, ["-B", "backend/server.py", "--port", apiPort, ...live], root);
-launch(process.execPath, [next, "dev", "--hostname", "127.0.0.1", "--port", webPort], web);
+launch(process.execPath, [next, process.argv.includes("--production") ? "start" : "dev", "--hostname", "127.0.0.1", "--port", webPort], web);

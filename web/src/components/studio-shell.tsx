@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronsUpDown, Code2, Menu, Monitor, Moon, Network, PanelLeft, Search, Sparkles, SquarePen, Sun } from "lucide-react";
+import { ChartColumn, Check, ChevronsUpDown, Code2, Menu, Monitor, Moon, Network, PanelLeft, Search, Sparkles, SquarePen, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
@@ -21,8 +21,8 @@ const themes = [
   { value: "dark", label: "Тёмная тема", Icon: Moon },
 ];
 
-function StandStatus({ mode, count, liveSearch, unavailable }: {
-  mode?: string; count: number; liveSearch?: boolean; unavailable: boolean;
+function StandStatus({ mode, count, liveSearch, modelName, unavailable }: {
+  mode?: string; count: number; liveSearch?: boolean; modelName?: string; unavailable: boolean;
 }) {
   const { theme, setTheme } = useTheme();
   const label = mode === "local-sirius" ? "Локальный Sirius" : mode ? "Синтетический каталог" : unavailable ? "Сервис недоступен" : "Проверяю API…";
@@ -42,6 +42,7 @@ function StandStatus({ mode, count, liveSearch, unavailable }: {
         {mode && <dl className="grid gap-1 px-2 pt-1.5 pb-2 text-[12px]">
           <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Каталог</dt><dd className="font-mono">{count} товаров</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Веб-поиск</dt><dd>{liveSearch ? "Доступен" : "Выключен"}</dd></div>
+          {modelName && <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Языковая модель</dt><dd className="text-right">{modelName}</dd></div>}
         </dl>}
         {mode && <DropdownMenuSeparator />}
         {themes.map(({ value, label: text, Icon }) => <DropdownMenuItem key={value} onClick={() => setTheme(value)}>
@@ -53,9 +54,9 @@ function StandStatus({ mode, count, liveSearch, unavailable }: {
 }
 
 // SidebarBody and PageBar use the Widget Studio AppShell spacing and interaction states.
-export function StudioShell({ children, onReset, onFind, mode, count, liveSearch, unavailable, ready, view }: {
+export function StudioShell({ children, onReset, onFind, mode, count, liveSearch, modelName, unavailable, ready, view }: {
   children: (navigation: ReactNode) => ReactNode; onReset: () => void; onFind: () => void; mode?: string; count: number;
-  liveSearch?: boolean; unavailable: boolean; ready: boolean; view: "studio" | "architecture";
+  liveSearch?: boolean; modelName?: string; unavailable: boolean; ready: boolean; view: "studio" | "architecture" | "benchmark";
 }) {
   const desktop = useMediaQuery("(min-width: 1024px)", true);
   const [collapsed, setCollapsed] = useState(false);
@@ -129,10 +130,13 @@ export function StudioShell({ children, onReset, onFind, mode, count, liveSearch
       <a className={ITEM} href="#architecture" aria-current={view === "architecture" ? "page" : undefined} onClick={() => { if (!desktop) setMobileOpen(false); }}>
         <Network className={ICON} /> Архитектура
       </a>
+      <a className={ITEM} href="#benchmark" aria-current={view === "benchmark" ? "page" : undefined} onClick={() => { if (!desktop) setMobileOpen(false); }}>
+        <ChartColumn className={ICON} /> Проверка на истории
+      </a>
     </nav>
     <div className="min-h-0 flex-1" />
     <div className="shrink-0 border-t border-sidebar-border p-2">
-      <StandStatus mode={mode} count={count} liveSearch={liveSearch} unavailable={unavailable} />
+      <StandStatus mode={mode} count={count} liveSearch={liveSearch} modelName={modelName} unavailable={unavailable} />
     </div>
   </div>;
 

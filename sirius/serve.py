@@ -136,7 +136,7 @@ class App:
                 available=self.model.installed and len(self.listing)>0
                 return (200 if path=='/healthz' or available else 503), {'up':True,'model_available':self.model.installed,'products':len(self.listing)}
             if path=='/api/status':
-                return 200, {'version':2,'release':VERSION,'multiHistory':True,'model':MODEL,'live':self.model.installed,'total':len(self.listing),'warm':sum(v['warm'] for v in self.listing)}
+                return 200, {'version':2,'release':VERSION,'multiHistory':True,'model':getattr(self.model, 'label', MODEL),'live':self.model.installed,'total':len(self.listing),'warm':sum(v['warm'] for v in self.listing)}
             if path=='/api/products':
                 return 200,self.listing
             if path.startswith('/api/jobs/'):

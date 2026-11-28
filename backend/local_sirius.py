@@ -169,7 +169,7 @@ class LocalSirius:
         if cold:
             scenarios.append({'id': 'local-cold', 'label': 'Холодный товар · ' + cold['display'], 'audience': cold['preferred'].lower(), 'history': [cold['sku']]})
         return {
-            'mode': 'local-sirius', 'algorithms': ['sirius'], 'liveSearch': bool(status.get('live')),
+            'mode': 'local-sirius', 'algorithms': ['sirius'], 'liveSearch': bool(status.get('live')), 'modelName': status.get('model'),
             'products': products, 'scenarios': scenarios, 'topics': public_topics(), 'multiHistory': multiple,
         }
 

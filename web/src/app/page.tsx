@@ -12,6 +12,7 @@ import { StudioShell } from "@/components/studio-shell";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { BenchmarkView } from "@/components/benchmark-view";
 import { ArchitectureView } from "@/components/architecture-view";
 import { RunPanel, type ProtocolItem, type RunPhase } from "@/components/run-panel";
 import { SoftlineDemo } from "@/components/softline-demo";
@@ -25,7 +26,7 @@ type Bootstrap = {
   products: Product[];
   scenarios: Scenario[];
   topics: { id: string; label: string }[];
-  liveSearch?: boolean;
+  liveSearch?: boolean; modelName?: string;
   multiHistory?: boolean;
 };
 type Item = Product & {
@@ -42,7 +43,7 @@ type Mailboxes = "" | "0" | "5" | "25";
 type Settings = { audience: Audience; history: string[]; ages: Record<string, string>; limit: Limit; topic: string; mailboxes: Mailboxes; searchSku: string };
 type Job = { status: string; trace: string[]; result: Result | null };
 
-type WorkspaceView = "studio" | "architecture";
+type WorkspaceView = "studio" | "architecture" | "benchmark";
 
 function subscribeToView(listener: () => void) {
   window.addEventListener("hashchange", listener);
@@ -50,7 +51,8 @@ function subscribeToView(listener: () => void) {
 }
 
 function readView(): WorkspaceView {
-  return window.location.hash === "#architecture" ? "architecture" : "studio";
+  const view = window.location.hash.slice(1);
+  return view === "architecture" || view === "benchmark" ? view : "studio";
 }
 
 function initialView(): WorkspaceView {
@@ -390,12 +392,12 @@ export default function Studio() {
     setSettings(defaults(bootstrap));
     setScenarioId(scenarios[0]?.id ?? "");
     setCatalogOpen(false);
-    if (view === "architecture") window.location.hash = "#studio";
+    if (view !== "studio") window.location.hash = "#studio";
     if (!desktop) setMobileSettingsOpen(true);
   }
 
   function findProduct() {
-    if (view === "architecture") window.location.hash = "#studio";
+    if (view !== "studio") window.location.hash = "#studio";
     if (!desktop) setMobileSettingsOpen(true);
     setCatalogOpen(true);
   }
@@ -485,9 +487,9 @@ export default function Studio() {
   const debug = <RunPanel phase={phase} rankTrace={rankTrace} protocolTop3={result?.protocolTop3} webTrace={webTrace} searched={searched}
     cardCount={items.length} error={error} onClose={() => setDebugOpen(false)} onCancel={() => void cancelSearch()} />;
 
-  return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} unavailable={Boolean(error)}
+  return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} modelName={bootstrap?.modelName} unavailable={Boolean(error)}
     ready={Boolean(settings)} onReset={reset} onFind={findProduct} view={view}>
-    {(navigation) => view === "architecture" ? <ArchitectureView navigation={navigation} /> : <div className="flex h-full min-h-0 min-w-0">
+    {(navigation) => view === "benchmark" ? <BenchmarkView navigation={navigation} /> : view === "architecture" ? <ArchitectureView navigation={navigation} /> : <div className="flex h-full min-h-0 min-w-0">
       {desktop ? <aside className="w-[296px] shrink-0 border-r 2xl:w-[320px]" aria-label="Настройки стенда">{settingsPanel}</aside> :
         <Sheet open={mobileSettingsOpen} onOpenChange={(open) => { setMobileSettingsOpen(open); if (!open) setCatalogOpen(false); }}>
           <SheetContent side="left" showCloseButton={false} className="w-[min(360px,100vw)]! max-w-none gap-0 p-0">

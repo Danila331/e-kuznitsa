@@ -1,7 +1,7 @@
 from pathlib import Path
 from threading import Lock
 from urllib.request import Request,urlopen
-import json,os,secrets,socket,subprocess,time
+import json,os,re,secrets,socket,subprocess,time
 ROOT=Path(__file__).resolve().parent
 MODEL='Qwen2.5-1.5B-Instruct · Q4_K_M'
 
@@ -13,6 +13,16 @@ def discover_path(override,env,rel):
 class LocalModel:
     def __init__(self,binary,weights):
         self.binary=binary;self.weights=weights;self.lock=Lock();self.token=secrets.token_hex(24);self.proc=None
+    @property
+    def label(self):
+        if not self.weights:
+            return MODEL
+        stem = re.sub(r'-\d{5}-of-\d{5}$', '', self.weights.stem)
+        known = {'qwen2.5-1.5b-instruct-q4_k_m': MODEL,
+                 'qwen2.5-7b-instruct-q4_k_m': 'Qwen2.5-7B-Instruct · Q4_K_M',
+                 'qwen3-4b-instruct-2507-q4_k_m': 'Qwen3-4B-Instruct-2507 · Q4_K_M'}
+        return known.get(stem.casefold(), self.weights.name)
+
     @property
     def installed(self):return bool(self.binary and self.weights and self.binary.is_file() and self.weights.is_file())
     def start(self):

@@ -5,9 +5,11 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+import os
 from urllib.parse import urlsplit
 
 import engine
+from benchmark_report import report as benchmark_report
 from local_sirius import LOCAL_HISTORY_LIMIT, LocalSirius, UpstreamError, valid_job_id
 
 
@@ -20,8 +22,28 @@ def loopback_authority(url):
         return False
 
 
+def configured_origin(value):
+    if not value:
+        return None
+    parsed = urlsplit(value)
+    if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or parsed.path not in ('', '/') or parsed.query
+            or parsed.fragment or '*' in parsed.netloc):
+        raise ValueError('STUDIO_PUBLIC_ORIGIN должен содержать один HTTPS-адрес без пути.')
+    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+        raise ValueError('Некорректный порт стенда.')
+    return 'https://' + parsed.netloc.lower()
+
+
+def allowed_request(host, origin, public_origin):
+    allowed_host = loopback_authority('http://' + host) or (
+        public_origin is not None and 'https://' + host.lower() == public_origin)
+    return allowed_host and (not origin or loopback_authority(origin) or origin == public_origin)
+
+
 class Server(ThreadingHTTPServer):
     def __init__(self, port, local_sirius=False):
+        self.public_origin = configured_origin(os.getenv('STUDIO_PUBLIC_ORIGIN'))
         self.adapter = LocalSirius() if local_sirius else None
         super().__init__(('127.0.0.1', port), Handler)
 
@@ -65,6 +87,11 @@ class Handler(BaseHTTPRequestHandler):
         if method in ('GET', 'HEAD'):
             if path == '/healthz':
                 return 200, {'ok': True, 'mode': 'local-sirius' if adapter else 'synthetic'}
+            if path == '/api/benchmark':
+                try:
+                    return 200, benchmark_report()
+                except (OSError, ValueError, KeyError, TypeError):
+                    return 503, {'error': 'Для просмотра метрик сформируйте локальный отчёт по инструкции Sirius.'}
             if path == '/api/bootstrap':
                 return 200, adapter.bootstrap() if adapter else engine.bootstrap()
             if adapter and path.startswith('/api/jobs/'):
@@ -102,8 +129,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             origin = self.headers.get('Origin')
             host = self.headers.get('Host', '')
-            if not loopback_authority(f'http://{host}') or (origin and not loopback_authority(origin)):
-                status, obj = 403, {'error': 'Доступ разрешён только с локальной машины.'}
+            if not allowed_request(host, origin, self.server.public_origin):
+                status, obj = 403, {'error': 'Адрес запроса не разрешён для этой студии.'}
             else:
                 status, obj = self.dispatch(method)
         except UpstreamError as exc:
