@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, Check, ChevronsUpDown, Code2, Menu, Monitor, Moon, Network, PanelLeft, Search, Sparkles, SquarePen, Sun } from "lucide-react";
+import { ChartColumn, Check, ChevronsUpDown, Code2, Menu, Monitor, Moon, Network, PanelLeft, Sparkles, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
@@ -9,7 +9,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { Shortcut } from "@/components/shortcut";
 
 const COLLAPSE_KEY = "sirius.sidebar.collapsed";
 const WIDTH = 256;
@@ -114,15 +113,7 @@ export function StudioShell({ children, onReset, onFind, mode, count, liveSearch
         <TooltipContent>Скрыть панель</TooltipContent>
       </Tooltip>}
     </div>
-    <div className="shrink-0 space-y-px px-2 pt-1">
-      <button type="button" className={cn(ITEM, "disabled:opacity-50")} disabled={!ready} onClick={() => runSidebarAction(onReset)}>
-        <SquarePen className={ICON} /><span className="flex-1 text-left">Новый сценарий</span><Shortcut keys={["mod", "shift", "O"]} className="ml-auto" />
-      </button>
-      <button type="button" className={cn(ITEM, "disabled:opacity-50")} disabled={!ready} onClick={() => runSidebarAction(onFind)}>
-        <Search className={ICON} /><span className="flex-1 text-left">Поиск товаров</span><Shortcut keys={["mod", "K"]} className="ml-auto" />
-      </button>
-    </div>
-    <nav className="mt-4 shrink-0 space-y-px px-2" aria-label="Разделы стенда">
+    <nav className="shrink-0 space-y-px px-2 pt-1" aria-label="Разделы стенда">
       <div className="flex h-7 items-center px-2 text-[12px] font-medium text-muted-foreground">Стенд</div>
       <a className={ITEM} href="#studio" aria-current={view === "studio" ? "page" : undefined} onClick={() => { if (!desktop) setMobileOpen(false); }}>
         <Code2 className={ICON} /> Рекомендации на сайте
