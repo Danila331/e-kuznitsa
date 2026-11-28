@@ -1,6 +1,7 @@
 """Build the SQLite serving data from the organizer's workbook and unchanged public YML."""
 from pathlib import Path
 from collections import Counter, defaultdict
+from contextlib import closing
 from io import BytesIO
 from urllib.parse import urlsplit, unquote
 from xml.etree import ElementTree as ET
@@ -8,12 +9,13 @@ import argparse, gzip, hashlib, json, os, sqlite3, sys, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'benchmark'))
-from serving import save_serving_snapshot
+sys.path.insert(0, str(ROOT))
+from catalog import install_lexicon
+from serving import VERSION, save_serving_snapshot
 from sirius import CUTOFF, load_input, snapshot
 
 def normalized(s):
     return ''.join(c for c in (s or '').upper() if c.isalnum())
-
 
 def public_display(title):
     label = title.casefold()
@@ -31,9 +33,17 @@ def main():
     ap.add_argument('feed',type=Path)
     ap.add_argument('--output',type=Path,default=ROOT/'data/catalog.sqlite3')
     args = ap.parse_args()
+    for source in (args.workbook, args.feed):
+        if (args.output.resolve()==source.resolve() or
+                (args.output.exists() and source.exists() and args.output.samefile(source))):
+            ap.error('--output must differ from the workbook and feed paths.')
+    with args.feed.open('rb') as stream:
+        feed_sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
     rows,profiles = load_input(args.workbook)
     sn=snapshot(rows,profiles)
-    # Future rows only identify selectable cold items.
+    trained = sn.n
+    # Future rows supply product identity for the four selectable cold items only.
+    # They never vote for the default customer segment or revise a trained item.
     meta = {}
     counts = defaultdict(Counter)
     for row in rows:
@@ -53,16 +63,17 @@ def main():
     args.output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as td:
         fresh=Path(td)/'build.sqlite3'
-        aggregate=BytesIO()
-        save_serving_snapshot(sn, aggregate)
-        with sqlite3.connect(fresh) as db:
-            db.executescript('''
+        with closing(sqlite3.connect(fresh)) as db, db:
+            db.executescript(f'''
             create table product(sku text primary key,title text,article text,display text,preferred text,warm int,family text,buyers int,invoice int,mapped text);
             create table offer(id text primary key,sku text,name text,url text,audience text,grp text,available int,descr text);
             create virtual table search using fts5(name,sku,tokenize='unicode61');
-            create table ranking_snapshot(version integer primary key check(version=1),aggregate blob not null);
+            create table ranking_snapshot(version integer primary key check(version={VERSION}),aggregate blob not null);
             ''')
-            db.execute('insert into ranking_snapshot values(1,?)', (aggregate.getbuffer(),))
+            with BytesIO() as aggregate:
+                save_serving_snapshot(sn, aggregate)
+                ranking_bytes = aggregate.tell()
+                db.execute('insert into ranking_snapshot values(?,?)', (VERSION,aggregate.getbuffer()))
             matched=defaultdict(set)
             feed_file = gzip.open(args.feed, 'rb') if args.feed.suffix.lower() == '.gz' else args.feed.open('rb')
             with feed_file as fin:
@@ -88,10 +99,10 @@ def main():
                     offer = db.execute('select audience from offer where id=?', (mapped,)).fetchone()
                     preferred = 'B2C' if offer and set(offer[0].split(',')) == {'Физлицо'} else 'B2B'
                 db.execute('insert into product values(?,?,?,?,?,?,?,?,?,?)',(sku,title,row[4] or '',display,preferred,j is not None,sn.info[sku][1] if j is not None else row[6],int(sn.pop[j]) if j is not None else 0,int(sn.time_stages[j]) if j is not None else 0,mapped))
+            del sn
+            lexicon_entries = install_lexicon(db)
             count=db.execute('select count(*) from offer').fetchone()[0]
-            db.commit()
-        db.close()
         os.replace(fresh,args.output)
-    print(json.dumps({'selectable':len(meta),'trained':sn.n,'available_offers':count,'ranking_bytes':aggregate.tell(),
-                      'feed_sha256':hashlib.sha256(args.feed.read_bytes()).hexdigest()}))
+    print(json.dumps({'selectable':len(meta),'trained':trained,'available_offers':count,'ranking_bytes':ranking_bytes,
+                      'lexicon_entries':lexicon_entries,'feed_sha256':feed_sha256}))
 if __name__=='__main__':main()

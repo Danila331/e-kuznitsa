@@ -1,5 +1,7 @@
 """Read the packaged product register, native Sirius scores and indexed Softline offers."""
 from pathlib import Path
+from collections import Counter, defaultdict
+from contextlib import closing
 from functools import lru_cache
 from io import BytesIO
 import os,sqlite3,re
@@ -147,23 +149,56 @@ def specific(label):
 def exact_name(text,label):
     a=list(map(key_token,lex(text)));b=list(map(key_token,lex(label)))
     return bool(b) and any(a[i:i+len(b)]==b for i in range(max(0,len(a)-len(b)+1)))
+def offer_phrases(title, url):
+    tokens = lex(title.split('(')[0][:170])[:11]
+    vendor = url.split('/')[3].lower()
+    for j, token in enumerate(tokens):
+        for n in (1, 2, 3):
+            chunk = tokens[j:j+n]
+            if len(chunk) != n:
+                continue
+            keys = tuple(map(key_token, chunk))
+            label = ' '.join(chunk)
+            if not specific(label) or any(key.isdigit() for key in keys):
+                continue
+            if n == 1 and (len(token) < 5 or token.islower() or
+                           (not re.search('[A-Za-z]', token) and len(re.findall('[А-Я]', token)) < 2)):
+                continue
+            if n > 1 and any(len(key) < 2 for key in keys):
+                continue
+            yield keys, (label, vendor)
+
+
+def lexicon_counts(offers):
+    groups = defaultdict(Counter)
+    for title, url in offers:
+        for keys, variant in offer_phrases(title, url):
+            groups[keys][variant] += 1
+    return groups
+
+
+def canonical_lexicon(offers):
+    # Counter insertion order preserves the legacy first-seen winner on equal counts.
+    return {key: max(counts, key=counts.get) for key, counts in lexicon_counts(offers).items()}
+
+
+def install_lexicon(db):
+    index = canonical_lexicon(db.execute('select name,url from offer order by rowid'))
+    db.execute('create table offer_lexicon_v1(phrase text primary key, label text not null, '
+               'vendor text not null) without rowid')
+    db.executemany('insert into offer_lexicon_v1 values (?,?,?)',
+                   ((' '.join(key), label, vendor) for key, (label, vendor) in index.items()))
+    return len(index)
+
+
 @lru_cache(maxsize=1)
 def lexicon():
-    from collections import defaultdict,Counter
-    groups=defaultdict(Counter)
-    with connect() as db:
-        for o in db.execute('select name,url from offer'):
-            name=o['name'].split('(')[0][:170];tokens=lex(name)[:11];slug=o['url'].split('/')[3].lower()
-            for j,t in enumerate(tokens):
-                for n in (1,2,3):
-                    chunk=tokens[j:j+n]
-                    if len(chunk)!=n:continue
-                    keys=tuple(map(key_token,chunk))
-                    if not specific(' '.join(chunk)) or any(x.isdigit() for x in keys):continue
-                    if n==1 and (len(t)<5 or t.islower() or (not re.search('[A-Za-z]',t) and len(re.findall('[А-Я]',t))<2)):continue
-                    if n>1 and any(len(x)<2 for x in keys):continue
-                    groups[keys][(' '.join(chunk),slug)]+=1
-    return {k:max(freq,key=freq.get) for k,freq in groups.items()}
+    with closing(connect()) as db:
+        exists = db.execute("select 1 from sqlite_master where type='table' and name='offer_lexicon_v1'").fetchone()
+        if exists is None:
+            return canonical_lexicon(db.execute('select name,url from offer order by rowid'))
+        return {tuple(phrase.split(' ')): (label, vendor)
+                for phrase, label, vendor in db.execute('select phrase,label,vendor from offer_lexicon_v1')}
 
 def mentions(text,anchor,pagehost):
     tokenized=lex(text);keys=list(map(key_token,tokenized))

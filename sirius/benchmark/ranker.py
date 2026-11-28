@@ -7,6 +7,11 @@ import re
 
 import numpy as np
 
+if __package__:
+    from .lag_histogram import BINS, LagHistogram
+else:
+    from lag_histogram import BINS, LagHistogram
+
 FEATURES = ["pop","segment","repeaters","recent","industry","cosine","ease","sequence","group_sequence","title","family",
             "lift_family","age","audience","basket","adjacent","profile_pop","lag","calendar","renewal","nearby_seq","family_time"]
 SEQUENCE = FEATURES.index("sequence")
@@ -89,8 +94,8 @@ class Ranker:
         lag=np.zeros(self.n);calendar=np.zeros(self.n);renew=np.zeros(self.n);gt=np.zeros(self.n)
         for weight,j in zip(weights,s):
             age=self.w-h[j][1]
-            lo,hi=min(age//4,27),min((age+12)//4,27)
-            lag+=weight*self.delays[lo:hi+1,j].sum(axis=0)/(1+self.seq[j].sum())**.5
+            lo,hi=min(age//4,BINS-1),min((age+12)//4,BINS-1)
+            lag+=weight*self.lag_histogram.sum_range(j,lo,hi)/(1+self.seq[j].sum())**.5
             fam=(self.g==self.g[j])
             # The numbered invoice cycle is visible in train-only product titles.
             if self.time_stages[j]:
@@ -135,7 +140,7 @@ class Snapshot(Ranker):
             weeks_by_client[c][j].add(w)
         self.co=np.zeros((n,n)); self.pair=self.co.copy();self.seq=self.co.copy();self.adj=self.co.copy()
         self.grpseq=np.zeros((len(groups),n))
-        self.delays=np.zeros((28,n,n),dtype=np.float32)
+        delay_counts=collections.Counter()
         self.pops=collections.defaultdict(lambda:np.zeros(n))
         self.latest=np.full(n,-99999)
         for basket in self.baskets.values():
@@ -164,10 +169,13 @@ class Snapshot(Ranker):
                     if j.size:
                         closest=np.array(weekset)[np.searchsorted(weekset, first[j],side="left")-1]
                         delta=first[j]-closest
-                        self.delays[np.minimum(delta//4,27),source,src[j]]+=1
+                        bins=np.minimum(delta//4,BINS-1)
+                        delay_counts.update(((source*BINS+bins)*n+src[j]).tolist())
                 for g in set(self.g[src]):
                     earliest=first[self.g[src]==g].min()
                     self.grpseq[g,src[first>earliest]]+=1
+        self.lag_histogram=LagHistogram.from_events(n,delay_counts)
+        del delay_counts
         pop=self.pops["all"]
         self.cos=self.pair/(np.sqrt(pop[:,None]*pop[None,:])+5)
         self.pop=pop

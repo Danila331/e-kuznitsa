@@ -18,7 +18,7 @@ python sirius/tools/prepare.py "$DATA" "$FEED"
 python sirius/serve.py
 ```
 
-Команда подготовки создаёт `sirius/data/catalog.sqlite3` с индексом публичных офферов и статистикой по SKU в агрегированном виде. У известных SKU метаданные и подсказка аудитории берутся из обучающего среза. У холодных SKU подсказка опирается на аудиторию оффера. `--output` задаёт другой путь. Для такого снимка перед запуском укажите `SIRIUS_CATALOG=/path/to/catalog.sqlite3`. Исходный XLSX, снимок SQLite, фид и веса LLM находятся вне истории Git.
+Команда подготовки атомарно создаёт `sirius/data/catalog.sqlite3` с индексом публичных офферов, индексом названий и NPZ v2 с разреженными задержками. Движок также читает предыдущие снимки v1. У известных SKU метаданные и подсказка аудитории берутся из обучающего среза. У холодных SKU подсказка опирается на аудиторию оффера. `--output` задаёт другой путь. Для такого снимка перед запуском укажите `SIRIUS_CATALOG=/path/to/catalog.sqlite3`. Исходный XLSX, снимок SQLite, фид и веса LLM находятся вне истории Git.
 
 Для живого поиска используйте локальный `llama-server` из [llama.cpp b12758](https://github.com/ggml-org/llama.cpp/releases/tag/b12758) и [Qwen2.5‑1.5B‑Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF), файл `qwen2.5-1.5b-instruct-q4_k_m.gguf`. Передайте пути при запуске:
 
