@@ -6,14 +6,14 @@ import { useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-export type CatalogProduct = { id: string; name: string; category: string; article?: string; warm?: boolean };
+export type CatalogProduct = { id: string; name: string; category: string; article?: string; display?: string; warm?: boolean };
 
 function normalize(value: string) {
   return value.toLocaleLowerCase("ru").replaceAll("ё", "е");
 }
 
 function matches(product: CatalogProduct, query: string) {
-  const text = normalize([product.id, product.name, product.article, product.category].join(" "));
+  const text = normalize([product.id, product.name, product.display, product.article, product.category].join(" "));
   return normalize(query).trim().split(/\s+/).every((part) => text.includes(part));
 }
 
@@ -21,8 +21,8 @@ function reference(product: CatalogProduct) {
   return product.article && product.article !== product.id ? `${product.article} · ${product.id}` : product.id;
 }
 
-export function PurchasePicker({ products, selected, local, inputRef, open, onOpenChange, onChange }: {
-  products: CatalogProduct[]; selected: string[]; local: boolean;
+export function PurchasePicker({ products, selected, single, inputRef, open, onOpenChange, onChange }: {
+  products: CatalogProduct[]; selected: string[]; single: boolean;
   inputRef: Ref<HTMLInputElement>; open: boolean; onOpenChange: (open: boolean) => void;
   onChange: (ids: string[]) => void;
 }) {
@@ -34,7 +34,8 @@ export function PurchasePicker({ products, selected, local, inputRef, open, onOp
   });
 
   function choose(product: CatalogProduct) {
-    onChange(local ? [product.id] : [...selected, product.id]);
+    if (selected.includes(product.id)) return;
+    onChange(single ? [product.id] : [...selected, product.id]);
     setQuery("");
     onOpenChange(false);
   }

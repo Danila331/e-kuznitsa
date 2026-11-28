@@ -3,9 +3,11 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 
 export type RunPhase = "idle" | "ranking" | "searching" | "done" | "cancelled" | "error";
+export type ProtocolItem = { item_id: string; title: string };
 
-export function RunPanel({ phase, rankTrace, webTrace, searched, cardCount, error, onClose, onCancel }: {
+export function RunPanel({ phase, rankTrace, protocolTop3, webTrace, searched, cardCount, error, onClose, onCancel }: {
   phase: RunPhase; rankTrace: string[]; webTrace: string[]; searched: boolean; cardCount: number; error: string;
+  protocolTop3?: ProtocolItem[];
   onClose: () => void; onCancel: () => void;
 }) {
   const ranking = phase === "ranking";
@@ -28,6 +30,14 @@ export function RunPanel({ phase, rankTrace, webTrace, searched, cardCount, erro
           {rankTrace.length > 0 ? <ul className="grid gap-1.5 pl-6 text-[12px] leading-relaxed text-muted-foreground">
             {rankTrace.map((line, index) => <li key={index} className="wrap-anywhere">{line}</li>)}
           </ul> : ranking && <p className="pl-6 text-[12px] text-muted-foreground">Сравниваем историю покупок с каталогом.</p>}
+          {protocolTop3 && <div className="mt-3 pl-6 text-[12px] leading-relaxed">
+            <h4 className="mb-1 font-medium">Протокольный топ‑3</h4>
+            {protocolTop3.length ? <ol className="grid list-decimal gap-1.5 pl-4 text-muted-foreground">
+              {protocolTop3.map((item) => <li className="wrap-anywhere" key={item.item_id}>
+                {item.title} <small className="block font-mono">{item.item_id}</small>
+              </li>)}
+            </ol> : <p className="text-muted-foreground">Нет товаров для протокольной выдачи.</p>}
+          </div>}
         </section>
         {(searched || searching) && <section className="border-b px-4 py-4">
           <h3 className="mb-2 flex items-center gap-2 text-[13px] font-medium">

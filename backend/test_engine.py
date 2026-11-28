@@ -63,6 +63,39 @@ class PrivateAdapterTests(unittest.TestCase):
         self.assertNotIn('searchId', result)
 
     @patch('local_sirius.upstream')
+    def test_combined_history_keeps_protocol_ranking_separate_from_cards(self, fake):
+        listing = [*self.listing, {**self.listing[0], 'sku': 'DEMO-B', 'display': 'Second'}]
+        payload = {'segment': 'B2B', 'intent': 'auto', 'search_sku': 'DEMO-B',
+                   'history': [{'sku': value, 'weeks_ago': 26} for value in ('DEMO-A', 'DEMO-B')]}
+        protocol = [{'item_id': value, 'title': value} for value in ('first', 'second', 'third')]
+        result_data = {'known': True, 'count': 3, 'related': 1, 'cards': [{'id': 'third', 'name': 'Third'}],
+                       'protocol_top3': protocol}
+        fake.side_effect = [listing, result_data]
+        result = LocalSirius().run('b2b', ['DEMO-A', 'DEMO-B'], 'sirius', 1, 'auto', search_sku='DEMO-B')
+        fake.assert_called_with('/api/sirius', payload)
+        self.assertEqual(fake.call_count, 2)
+        self.assertEqual(result['items'][0]['anchorName'], 'История покупок')
+        self.assertEqual(result['protocolTop3'], protocol)
+
+    @patch('local_sirius.upstream')
+    def test_fallback_uses_selected_anchor_and_every_owned_sku(self, fake):
+        listing = [*self.listing, {**self.listing[0], 'sku': 'DEMO-B', 'display': 'Second', 'warm': False}]
+        key = 'job_test_1234567890'
+        result_data = {'known': True, 'count': 1, 'related': 0, 'cards': [], 'protocol_top3': []}
+        fake.side_effect = [listing, result_data, listing, {'id': key}]
+        adapter = LocalSirius()
+        result = adapter.run('b2b', ['DEMO-A', 'DEMO-B'], 'sirius', 3, 'backup', mailboxes='5', search_sku='DEMO-B')
+        self.assertEqual(result['searchId'], key)
+        _, scoring = fake.call_args_list[1].args
+        self.assertEqual(fake.call_args.args, ('/api/search', {**scoring, 'units': '5'}))
+        self.assertEqual(scoring['search_sku'], 'DEMO-B')
+        self.assertEqual([purchase['sku'] for purchase in scoring['history']], ['DEMO-A', 'DEMO-B'])
+        self.assertEqual(adapter.job(key).anchor, 'Second')
+        fake.side_effect = [listing]
+        with self.assertRaisesRegex(ValueError, 'из истории'):
+            adapter.prepare('b2b', ['DEMO-A'], 'sirius', 'auto', search_sku='DEMO-B')
+
+    @patch('local_sirius.upstream')
     def test_snapshot_does_not_claim_compatibility(self, fake):
         fake.side_effect = [self.listing, {'known': True, 'count': 42, 'related': 3, 'cards': [
             {'id': 'demo-b', 'name': 'Related product', 'url': 'https://example.com/offer', 'explanation': 'Похожее название'},

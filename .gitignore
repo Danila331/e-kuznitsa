@@ -13,3 +13,6 @@ node_modules/
 .next/
 *.tsbuildinfo
 web/next-env.d.ts
+/sirius/data/
+/sirius/runtime/
+/sirius/*.json

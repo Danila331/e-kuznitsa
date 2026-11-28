@@ -8,7 +8,7 @@ import logging
 from urllib.parse import urlsplit
 
 import engine
-from local_sirius import LocalSirius, UpstreamError, valid_job_id
+from local_sirius import LOCAL_HISTORY_LIMIT, LocalSirius, UpstreamError, valid_job_id
 
 
 def loopback_authority(url):
@@ -50,8 +50,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != 'application/json':
             raise UpstreamError(415, 'Требуется Content-Type application/json.')
         value = self.headers.get('Content-Length') or ''
-        length = int(value) if value.isascii() and value.isdigit() and len(value) <= 5 else 0
-        if not 0 < length <= 8192:
+        length = int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else 0
+        maximum = 128 * 1024 if self.server.adapter else 8192
+        if not 0 < length <= maximum:
             raise ValueError('Неверный размер запроса.')
         try:
             return json.loads(self.rfile.read(length))
@@ -73,19 +74,22 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'POST':
             if path == '/api/run':
                 body = self.request_body()
-                params = engine.parse_request(body)
                 if adapter:
-                    result = adapter.run(*params, mailboxes=body.get('mailboxes', ''))
+                    params = engine.parse_request(body, history_limit=LOCAL_HISTORY_LIMIT)
+                    result = adapter.run(*params, mailboxes=body.get('mailboxes', ''), search_sku=body.get('search_sku'))
                 else:
-                    result = engine.recommend(*params)
+                    result = engine.recommend(*engine.parse_request(body))
                 return (202 if 'searchId' in result else 200), result
             if path == '/api/recommend':
-                params = engine.parse_request(self.request_body())
-                return 200, adapter.recommend(*params) if adapter else engine.recommend(*params)
+                body = self.request_body()
+                if adapter:
+                    params = engine.parse_request(body, history_limit=LOCAL_HISTORY_LIMIT)
+                    return 200, adapter.recommend(*params, search_sku=body.get('search_sku'))
+                return 200, engine.recommend(*engine.parse_request(body))
             if adapter and path == '/api/search':
                 body = self.request_body()
-                params = engine.parse_request(body)
-                return 202, adapter.search(*params, mailboxes=body.get('mailboxes', ''))
+                params = engine.parse_request(body, history_limit=LOCAL_HISTORY_LIMIT)
+                return 202, adapter.search(*params, mailboxes=body.get('mailboxes', ''), search_sku=body.get('search_sku'))
             if adapter and path == '/api/cancel':
                 obj = self.request_body()
                 key = obj.get('id') if isinstance(obj, dict) else None
@@ -129,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8772)
-    parser.add_argument('--local-sirius', action='store_true', help='Connect to the separate private Sirius server on port 8765.')
+    parser.add_argument('--local-sirius', action='store_true', help='Connect to Sirius on loopback (SIRIUS_PORT, default 8765).')
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('--port must be between 1 and 65535')

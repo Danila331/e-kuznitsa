@@ -1,9 +1,10 @@
-"""Opt-in adapter for the installed private Sirius v2.1 loopback API."""
+"""Opt-in adapter for a locally prepared Sirius instance."""
 
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 from itertools import islice
 import json
+import os
 import re
 from threading import Lock
 from time import monotonic, sleep
@@ -11,6 +12,8 @@ from urllib.parse import urlsplit
 
 from engine import parse_request, public_topics
 
+LOCAL_HISTORY_LIMIT = 817
+DEFAULT_WEEKS_AGO = 26
 
 RELATIONS = {
     'backup': ('Резервное копирование', 'backup'),
@@ -39,7 +42,13 @@ def valid_job_id(value):
 
 def upstream(path, body=None):
     # Fixed loopback plus direct HTTP avoids environment proxies and redirects.
-    connection = HTTPConnection('127.0.0.1', 8765, timeout=8)
+    try:
+        port = int(os.environ.get('SIRIUS_PORT', '8765'))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError as exc:
+        raise UpstreamError(503, 'SIRIUS_PORT должен быть числом от 1 до 65535.') from exc
+    connection = HTTPConnection('127.0.0.1', port, timeout=8)
     try:
         if body is None:
             connection.request('GET', path)
@@ -57,7 +66,7 @@ def upstream(path, body=None):
             raise UpstreamError(code, detail)
         return obj
     except (OSError, HTTPException, UnicodeError, ValueError) as exc:
-        raise UpstreamError(503, 'Локальный Sirius недоступен. Запустите отдельный стенд на порту 8765.') from exc
+        raise UpstreamError(503, f'Локальный Sirius недоступен. Запустите движок на порту {port}.') from exc
     finally:
         connection.close()
 
@@ -99,6 +108,8 @@ def offer(record, anchor, *, live):
         https_link(record, 'source', result, 'sourceUrl')
         if record.get('quote'):
             result['evidence'] = record['quote']
+    elif isinstance(record.get('evidence_sources'), list):
+        result['evidenceSources'] = record['evidence_sources']
     https_link(record, 'url', result, 'productUrl')
     return result
 
@@ -122,7 +133,7 @@ class LocalSirius:
     def products(self):
         listing = upstream('/api/products')
         if not isinstance(listing, list):
-            raise UpstreamError(502, 'Ожидается каталог локального Sirius v2.1.')
+            raise UpstreamError(502, 'Ожидается каталог локального Sirius.')
         return {item['sku']: item for item in listing}
 
     def example_product(self, listing, audience):
@@ -141,11 +152,12 @@ class LocalSirius:
     def bootstrap(self):
         status = upstream('/api/status')
         if not isinstance(status, dict) or status.get('version') != 2:
-            raise UpstreamError(502, 'Подключите локальный Sirius v2.1 с API версии 2.')
+            raise UpstreamError(502, 'Подключите локальный Sirius с API версии 2.')
+        multiple = status.get('multiHistory') is True or status.get('release') == '2.2'
         listing = self.products()
         products = [
             {'id': item['sku'], 'name': item['title'], 'category': 'Каталог Softline',
-             'article': item['article'], 'warm': bool(item['warm'])}
+             'article': item['article'], 'warm': bool(item['warm']), 'display': item['display']}
             for item in listing.values()
         ]
         scenarios = []
@@ -158,28 +170,40 @@ class LocalSirius:
             scenarios.append({'id': 'local-cold', 'label': 'Холодный товар · ' + cold['display'], 'audience': cold['preferred'].lower(), 'history': [cold['sku']]})
         return {
             'mode': 'local-sirius', 'algorithms': ['sirius'], 'liveSearch': bool(status.get('live')),
-            'products': products, 'scenarios': scenarios, 'topics': public_topics(),
+            'products': products, 'scenarios': scenarios, 'topics': public_topics(), 'multiHistory': multiple,
         }
 
-    def prepare(self, audience, history, algorithm, topic):
+    def prepare(self, audience, history, algorithm, topic, *, search_sku=None):
         if algorithm != 'sirius':
             raise ValueError('Локальный Sirius поддерживает только метод Sirius.')
-        if len(history) != 1:
-            raise ValueError('Локальный Sirius принимает ровно одну купленную позицию.')
-        sku, = history
-        product = self.products().get(sku)
-        if not product:
+        history = tuple(dict.fromkeys(history))
+        if not history:
+            raise ValueError('Выберите купленный товар для расчёта Sirius.')
+        listing = self.products()
+        if any(sku not in listing for sku in history):
             raise ValueError('Выберите точный SKU локального каталога.')
-        return {'sku': sku, 'segment': audience.upper(), 'intent': topic}, product['display']
+        if search_sku is not None and (not isinstance(search_sku, str) or search_sku not in history):
+            raise ValueError('Выберите товар для веб-поиска из истории покупок.')
+        anchor = search_sku if search_sku is not None else min(history)
+        payload = {'segment': audience.upper(), 'intent': topic}
+        if len(history) == 1:
+            payload['sku'] = history[0]
+        else:
+            payload['history'] = [{'sku': sku, 'weeks_ago': DEFAULT_WEEKS_AGO} for sku in history]
+            payload['search_sku'] = anchor
+        return payload, listing[anchor]['display']
 
-    def recommend(self, audience, history, algorithm, limit, topic):
+    def recommend(self, audience, history, algorithm, limit, topic, *, search_sku=None):
         if not history and algorithm == 'sirius':
+            if search_sku is not None:
+                raise ValueError('Выберите товар для веб-поиска из истории покупок.')
             return response([], ['История покупок пуста.'], 'empty', 'Выберите купленный товар для расчёта Sirius.')
-        payload, anchor = self.prepare(audience, history, algorithm, topic)
+        payload, anchor = self.prepare(audience, history, algorithm, topic, search_sku=search_sku)
         ranked = upstream('/api/sirius', payload)
         if not isinstance(ranked, dict) or not isinstance(ranked.get('cards'), list):
             raise UpstreamError(502, 'Локальный Sirius вернул неожиданный формат рекомендаций.')
-        cards = [offer(item, anchor, live=False) for item in ranked['cards'][:limit]]
+        ranked_context = 'История покупок' if 'history' in payload else anchor
+        cards = [offer(item, ranked_context, live=False) for item in ranked['cards'][:limit]]
         trace = [f"Сегмент {audience.upper()} · источник расчёта: исторический снимок Sirius."]
         if topic != 'auto':
             trace.append('Выбранная тема применяется только при дополнительном веб-поиске.')
@@ -187,26 +211,29 @@ class LocalSirius:
             trace.append(f"Sirius оценил кандидатов: {ranked['count']}. Найдено сигналов: {ranked['related']}.")
         trace.extend(f"Отклонено: {item['title']} · {item['reason']}." for item in ranked.get('rejected', []))
         trace.append(f'Показано карточек: {len(cards)} из {limit}.')
-        if cards:
-            return response(cards, trace, 'found')
-        detail = 'Товар отсутствует в обучающем срезе.' if not ranked['known'] else 'После проверки связей, наличия и аудитории подходящих предложений нет.'
-        return response([], trace, 'empty', detail)
+        detail = ''
+        if not cards:
+            detail = 'В обучающем срезе нет товаров из истории.' if not ranked['known'] else 'После проверки связей, наличия и аудитории подходящих предложений нет.'
+        result = response(cards, trace, 'found' if cards else 'empty', detail)
+        if isinstance(ranked.get('protocol_top3'), list):
+            result['protocolTop3'] = ranked['protocol_top3']
+        return result
 
-    def run(self, audience, history, algorithm, limit, topic, *, mailboxes=''):
-        result = self.recommend(audience, history, algorithm, limit, topic)
+    def run(self, audience, history, algorithm, limit, topic, *, mailboxes='', search_sku=None):
+        result = self.recommend(audience, history, algorithm, limit, topic, search_sku=search_sku)
         if result['items'] or not history:
             return result
         trace = [*result['trace'], 'Sirius не нашёл подходящих карточек. Запускаю проверку открытых источников.']
         try:
-            job = self.search(audience, history, algorithm, limit, topic, mailboxes=mailboxes)
+            job = self.search(audience, history, algorithm, limit, topic, mailboxes=mailboxes, search_sku=search_sku)
         except UpstreamError as exc:
-            return response([], [*trace, str(exc)], 'error', str(exc))
+            return {**result, 'trace': [*trace, str(exc)], 'status': 'error', 'detail': str(exc)}
         return {**result, 'trace': trace, 'searchId': job['id']}
 
-    def search(self, audience, history, algorithm, limit, topic, *, mailboxes=''):
+    def search(self, audience, history, algorithm, limit, topic, *, mailboxes='', search_sku=None):
         if mailboxes not in ('', '0', '5', '25'):
             raise ValueError('Для резервного копирования укажите 0, 5 или 25 почтовых ящиков.')
-        payload, anchor = self.prepare(audience, history, algorithm, topic)
+        payload, anchor = self.prepare(audience, history, algorithm, topic, search_sku=search_sku)
         if topic == 'backup' and mailboxes:
             payload['units'] = mailboxes
         reply = upstream('/api/search', payload)
@@ -251,26 +278,28 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description='Подбор Sirius с автоматической проверкой открытых источников.')
-    parser.add_argument('--sku', required=True)
+    parser.add_argument('--sku', required=True, action='append', help='Купленный SKU. Можно указать несколько раз.')
+    parser.add_argument('--search-sku', help='Товар из истории для дополнительного веб-поиска.')
     parser.add_argument('--audience', choices=('b2b', 'b2c'), required=True)
     parser.add_argument('--topic', choices=[topic['id'] for topic in public_topics()], default='auto')
     parser.add_argument('--limit', type=int, choices=range(1, 4), default=3)
     parser.add_argument('--mailboxes', choices=('0', '5', '25'), default='')
     args = parser.parse_args()
-    parameters = parse_request({'audience': args.audience, 'history': [args.sku], 'algorithm': 'sirius',
-                                'topic': args.topic, 'limit': args.limit})
     adapter = LocalSirius()
     key = None
     try:
-        result = adapter.run(*parameters, mailboxes=args.mailboxes)
+        parameters = parse_request({'audience': args.audience, 'history': args.sku, 'algorithm': 'sirius',
+                                    'topic': args.topic, 'limit': args.limit}, history_limit=LOCAL_HISTORY_LIMIT)
+        result = adapter.run(*parameters, mailboxes=args.mailboxes, search_sku=args.search_sku)
         key = result.get('searchId')
         if key:
             rank_trace = result['trace']
-            deadline = monotonic() + 120
+            deadline = monotonic() + 170
             while True:
                 job = adapter.progress(key)
                 if job['status'] == 'finished':
-                    result = {**job['result'], 'trace': [*rank_trace, *job['trace']]}
+                    result = {**result, **job['result'], 'trace': [*rank_trace, *job['trace']]}
+                    del result['searchId']
                     key = None
                     break
                 if monotonic() >= deadline:
