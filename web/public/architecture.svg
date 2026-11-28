@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1030" viewBox="0 0 1400 1030" role="img" aria-labelledby="title description">
+  <title id="title">Рекомендации в кабинете Softline</title>
+  <desc id="description">Демонстрационный стенд запускает подбор локально. Предлагаемый пилот готовит доказательные связи вне запроса и дополнительно проверяет правила предложения при выдаче карточек.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="8" refY="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#667185"/>
+    </marker>
+    <marker id="accentArrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="8" refY="5" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#805c26"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #172235; }
+      .kicker { font-size: 14px; font-weight: 720; letter-spacing: 2.4px; fill: #49576d; }
+      .title { font-size: 48px; font-weight: 760; letter-spacing: -1.65px; }
+      .section { font-size: 28px; font-weight: 730; letter-spacing: -.55px; }
+      .block-title { font-size: 21px; font-weight: 700; letter-spacing: -.3px; }
+      .body { font-size: 16px; fill: #435269; }
+      .small { font-size: 14px; fill: #435269; }
+      .lane { font-size: 13px; letter-spacing: 1.75px; font-weight: 730; fill: #536179; }
+      .link { stroke: #667185; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .optional { stroke-dasharray: 5 5; }
+      .accent-link { stroke: #805c26; stroke-width: 2; fill: none; marker-end: url(#accentArrow); }
+      .label { font-size: 14px; font-weight: 630; fill: #644415; }
+    </style>
+  </defs>
+  <rect width="1400" height="1030" fill="#f3f5f9"/>
+  <text x="52" y="53" class="kicker">ИИКУЗНИЦА · АРХИТЕКТУРА</text>
+  <text x="49" y="110" class="title">Рекомендации в кабинете Softline</text>
+
+  <rect x="48" y="145" width="1304" height="319" rx="24" fill="#ffffff" stroke="#dde3ec"/>
+  <rect x="76" y="171" width="118" height="27" rx="13.5" fill="#e8f4eb"/>
+  <text x="135" y="189" text-anchor="middle" class="small" style="fill:#276241;font-weight:700">Реализовано</text>
+  <text x="76" y="229" class="section">Демонстрационный стенд</text>
+  <text x="1320" y="225" text-anchor="end" class="small">Локальный запуск</text>
+
+  <path d="M 340 337 H 393" class="link"/>
+  <path d="M 683 337 H 737" class="link"/>
+  <path d="M 989 337 H 1025 V 292 H 1056" class="link"/>
+  <path d="M 1025 337 V 392 H 1056" class="link optional"/>
+
+  <rect x="76" y="264" width="264" height="147" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="97" y="295" class="lane">БРАУЗЕР</text>
+  <text x="97" y="325" class="block-title">Сценарий и макет ЛК</text>
+  <text x="97" y="352" class="body">Сегмент, покупки, алгоритм</text>
+  <text x="97" y="376" class="body">Карточки и граф объяснения</text>
+
+  <rect x="397" y="264" width="286" height="147" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="418" y="295" class="lane">NEXT.JS</text>
+  <text x="418" y="325" class="block-title">Интерфейс и API-прокси</text>
+  <text x="418" y="352" class="body">Загружает каталог и сценарии</text>
+  <text x="418" y="376" class="body">Передаёт параметры подбора</text>
+
+  <rect x="741" y="264" width="248" height="147" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="762" y="295" class="lane">PYTHON</text>
+  <text x="762" y="325" class="block-title">Сервис подбора</text>
+  <text x="762" y="352" class="body">Выбирает до 3 карточек</text>
+  <text x="762" y="376" class="body">Возвращает основания</text>
+
+  <rect x="1060" y="250" width="260" height="84" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="1080" y="282" class="block-title">Синтетическое демо</text>
+  <text x="1080" y="308" class="small">Каталог, корзины, товарные связи</text>
+
+  <rect x="1060" y="350" width="260" height="84" rx="15" fill="#f5f7fb" stroke="#a7b3c5" stroke-dasharray="4 4"/>
+  <text x="1080" y="382" class="block-title">Локальный Sirius</text>
+  <text x="1080" y="408" class="small">Требует отдельного комплекта</text>
+
+  <rect x="48" y="488" width="1304" height="494" rx="24" fill="#ffffff" stroke="#dde3ec"/>
+  <rect x="76" y="514" width="128" height="27" rx="13.5" fill="#fbedd7"/>
+  <text x="140" y="532" text-anchor="middle" class="small" style="fill:#745320;font-weight:700">Предложение</text>
+  <text x="76" y="572" class="section">Архитектура пилота</text>
+  <text x="1320" y="568" text-anchor="end" class="small">Контур магазина</text>
+
+  <text x="76" y="612" class="lane">ПОДГОТОВКА ДАННЫХ</text>
+  <path d="M 402 681 H 449" class="link"/>
+  <path d="M 859 681 H 908" class="link"/>
+
+  <rect x="76" y="629" width="326" height="105" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="98" y="666" class="block-title">Источники</text>
+  <text x="98" y="691" class="body">Продажи, каталог, документация</text>
+  <text x="98" y="714" class="body">и другие публичные подтверждения</text>
+
+  <rect x="454" y="629" width="405" height="105" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="476" y="666" class="block-title">Сборка и проверка связей</text>
+  <text x="476" y="691" class="body">Сопоставление SKU, тип ребра, условия</text>
+  <text x="476" y="714" class="body">и проверяемый фрагмент источника</text>
+
+  <rect x="913" y="629" width="407" height="105" rx="15" fill="#fffbf3" stroke="#e9d5b3"/>
+  <text x="935" y="666" class="block-title">Версия товарного графа</text>
+  <text x="935" y="691" class="body">Индекс кандидатов по исходному товару</text>
+  <text x="935" y="714" class="body">Связи, доказательства и даты обновления</text>
+
+  <path d="M 1116 734 V 773 H 656 V 814" class="accent-link"/>
+  <rect x="810" y="760" width="180" height="25" rx="12.5" fill="#fffbf3"/>
+  <text x="900" y="777" text-anchor="middle" class="label">Кандидаты и основания</text>
+
+  <text x="76" y="801" class="lane">ЗАПРОС ИЗ КАБИНЕТА</text>
+  <path d="M 402 878 H 449" class="link"/>
+  <path d="M 859 878 H 908" class="link"/>
+
+  <rect x="76" y="819" width="326" height="118" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="98" y="857" class="block-title">Контекст клиента</text>
+  <text x="98" y="883" class="body">Сессия кабинета, сегмент, покупки</text>
+  <text x="98" y="907" class="body">и ограничения по предложениям</text>
+
+  <rect x="454" y="819" width="405" height="118" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="476" y="857" class="block-title">Фильтрация и ранжирование</text>
+  <text x="476" y="883" class="body">Наличие, лицензия, аудитория, дубли</text>
+  <text x="476" y="907" class="body">Сортировка по силе связи</text>
+
+  <rect x="913" y="819" width="407" height="118" rx="15" fill="#f5f7fb" stroke="#dde4ed"/>
+  <text x="935" y="857" class="block-title">Виджет в личном кабинете</text>
+  <text x="935" y="883" class="body">До 3 карточек с причинами подбора</text>
+  <text x="935" y="907" class="body">События показа и клика для оценки</text>
+</svg>

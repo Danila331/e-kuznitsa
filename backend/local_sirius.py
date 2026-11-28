@@ -1,0 +1,232 @@
+"""Opt-in adapter for the installed private Sirius v2.1 loopback API."""
+
+from dataclasses import dataclass
+from http.client import HTTPConnection, HTTPException
+from itertools import islice
+import json
+import re
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlsplit
+
+from engine import public_topics
+
+
+RELATIONS = {
+    'backup': ('Резервное копирование', 'backup'),
+    'renew': ('Продление', 'office'),
+    'module': ('Дополнительный модуль', 'office'),
+    'accessory': ('Совместимый аксессуар', 'network'),
+    'integration': ('Интеграция', 'network'),
+    'requires': ('Требуемый компонент', 'office'),
+}
+TRACE_STAGES = {
+    'plan': 'План', 'query': 'Запрос', 'engine': 'Поисковик', 'found': 'Результат', 'read': 'Загрузка',
+    'opened': 'Прочитана', 'skipped': 'Пропуск', 'extract': 'Извлечение', 'discard': 'Отклонено',
+    'candidate': 'Кандидат', 'verify': 'Проверка', 'verified': 'Подтверждено',
+}
+
+
+class UpstreamError(Exception):
+    def __init__(self, status, detail):
+        super().__init__(detail)
+        self.status = status
+
+
+def valid_job_id(value):
+    return isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{16,64}', value) is not None
+
+
+def upstream(path, body=None):
+    # Fixed loopback plus direct HTTP avoids environment proxies and redirects.
+    connection = HTTPConnection('127.0.0.1', 8765, timeout=8)
+    try:
+        if body is None:
+            connection.request('GET', path)
+        else:
+            data = json.dumps(body, ensure_ascii=False).encode()
+            connection.request('POST', path, data, {'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        raw = response.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024 or response.getheader('Content-Type', '').split(';')[0] != 'application/json':
+            raise UpstreamError(502, 'Локальный сервис Sirius вернул неожиданный ответ.')
+        obj = json.loads(raw)
+        if not 200 <= response.status < 300:
+            code = response.status if 400 <= response.status < 500 else 503
+            detail = str(obj.get('error', 'Ошибка локального Sirius.'))[:250] if isinstance(obj, dict) else 'Ошибка локального Sirius.'
+            raise UpstreamError(code, detail)
+        return obj
+    except (OSError, HTTPException, UnicodeError, ValueError) as exc:
+        raise UpstreamError(503, 'Локальный Sirius недоступен. Запустите отдельный стенд на порту 8765.') from exc
+    finally:
+        connection.close()
+
+
+def response(items, trace, status, detail=''):
+    return {
+        'items': items, 'trace': trace, 'algorithm': 'sirius', 'mode': 'local-sirius',
+        'status': status, 'detail': detail,
+    }
+
+
+def https_link(record, field, result, target):
+    value = record.get(field)
+    if not isinstance(value, str):
+        return
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return
+    if parts.scheme == 'https' and parts.hostname and parts.username is None and parts.password is None:
+        result[target] = value
+
+
+def offer(record, anchor, *, live):
+    relation, art = RELATIONS.get(record.get('relation'), ('Сигнал Sirius', None))
+    signal = record.get('explanation') or 'сигнал исторической модели'
+    reason = record.get('condition') or 'См. фрагмент открытого источника.'
+    result = {
+        'id': str(record['id']), 'name': record['name'], 'category': 'Предложение Softline',
+        'relation': relation, 'anchorName': anchor,
+        'reason': reason if live else f'Основание в снимке Sirius: {signal}.',
+        'sourceName': record.get('sourceTitle', 'Открытая документация') if live else 'Исторический снимок Sirius',
+    }
+    if record.get('sku'):
+        result['sku'] = record['sku']
+    if art:
+        result['art'] = art
+    if live:
+        https_link(record, 'source', result, 'sourceUrl')
+        if record.get('quote'):
+            result['evidence'] = record['quote']
+    https_link(record, 'url', result, 'productUrl')
+    return result
+
+
+def trace_labels(events):
+    return [f"{TRACE_STAGES.get(event.get('kind'), 'Поиск')} · {event['text']}" for event in events if isinstance(event, dict) and event.get('text')]
+
+
+@dataclass(frozen=True)
+class Job:
+    anchor: str
+    limit: int
+    expires: float
+
+
+class LocalSirius:
+    def __init__(self):
+        self.jobs = {}
+        self.lock = Lock()
+
+    def products(self):
+        listing = upstream('/api/products')
+        if not isinstance(listing, list):
+            raise UpstreamError(502, 'Ожидается каталог локального Sirius v2.1.')
+        return {item['sku']: item for item in listing}
+
+    def example_product(self, listing, audience):
+        # Pick a short-list example without fixing the product identity in the public code.
+        products = (item for item in listing.values() if item['warm'] and item['preferred'] == audience)
+        best, largest = None, -1
+        for item in islice(products, 6):
+            ranked = upstream('/api/sirius', {'sku': item['sku'], 'segment': audience, 'intent': 'auto'})
+            count = len(ranked['cards'])
+            if count > largest:
+                best, largest = item, count
+            if largest == 3:
+                break
+        return best
+
+    def bootstrap(self):
+        status = upstream('/api/status')
+        if not isinstance(status, dict) or status.get('version') != 2:
+            raise UpstreamError(502, 'Подключите локальный Sirius v2.1 с API версии 2.')
+        listing = self.products()
+        products = [
+            {'id': item['sku'], 'name': item['title'], 'category': 'Каталог Softline',
+             'article': item['article'], 'warm': bool(item['warm'])}
+            for item in listing.values()
+        ]
+        scenarios = []
+        for audience in ('B2B', 'B2C'):
+            product = self.example_product(listing, audience)
+            if product:
+                scenarios.append({'id': f'local-{audience.lower()}', 'label': 'Одна покупка · ' + product['display'], 'audience': audience.lower(), 'history': [product['sku']]})
+        cold = next((item for item in listing.values() if not item['warm']), None)
+        if cold:
+            scenarios.append({'id': 'local-cold', 'label': 'Холодный товар · ' + cold['display'], 'audience': cold['preferred'].lower(), 'history': [cold['sku']]})
+        return {
+            'mode': 'local-sirius', 'algorithms': ['sirius'], 'liveSearch': bool(status.get('live')),
+            'products': products, 'scenarios': scenarios, 'topics': public_topics(),
+        }
+
+    def prepare(self, audience, history, algorithm, topic):
+        if algorithm != 'sirius':
+            raise ValueError('Локальный Sirius поддерживает только метод Sirius.')
+        if len(history) != 1:
+            raise ValueError('Локальный Sirius принимает ровно одну купленную позицию.')
+        sku, = history
+        product = self.products().get(sku)
+        if not product:
+            raise ValueError('Выберите точный SKU локального каталога.')
+        return {'sku': sku, 'segment': audience.upper(), 'intent': topic}, product['display']
+
+    def recommend(self, audience, history, algorithm, limit, topic):
+        if not history and algorithm == 'sirius':
+            return response([], ['История покупок пуста.'], 'empty', 'Выберите купленный товар для расчёта Sirius.')
+        payload, anchor = self.prepare(audience, history, algorithm, topic)
+        ranked = upstream('/api/sirius', payload)
+        if not isinstance(ranked, dict) or not isinstance(ranked.get('cards'), list):
+            raise UpstreamError(502, 'Локальный Sirius вернул неожиданный формат рекомендаций.')
+        cards = [offer(item, anchor, live=False) for item in ranked['cards'][:limit]]
+        trace = [f"Сегмент {audience.upper()} · источник расчёта: исторический снимок Sirius."]
+        if topic != 'auto':
+            trace.append('Выбранная тема применяется только при дополнительном веб-поиске.')
+        if ranked['known']:
+            trace.append(f"Sirius оценил кандидатов: {ranked['count']}. Найдено сигналов: {ranked['related']}.")
+        trace.extend(f"Отклонено: {item['title']} · {item['reason']}." for item in ranked.get('rejected', []))
+        trace.append(f'Показано карточек: {len(cards)} из {limit}.')
+        if cards:
+            return response(cards, trace, 'found')
+        detail = 'Товар отсутствует в обучающем срезе.' if not ranked['known'] else 'После проверки связей, наличия и аудитории подходящих предложений нет.'
+        return response([], trace, 'empty', detail)
+
+    def search(self, audience, history, algorithm, limit, topic):
+        payload, anchor = self.prepare(audience, history, algorithm, topic)
+        reply = upstream('/api/search', payload)
+        key = reply.get('id') if isinstance(reply, dict) else None
+        if not valid_job_id(key):
+            raise UpstreamError(502, 'Локальный Sirius не вернул корректный номер поиска.')
+        now = monotonic()
+        with self.lock:
+            self.jobs = {ident: job for ident, job in self.jobs.items() if job.expires > now}
+            if len(self.jobs) >= 32:
+                del self.jobs[next(iter(self.jobs))]
+            self.jobs[key] = Job(anchor, limit, now + 1800)
+        return {'id': key}
+
+    def job(self, key):
+        with self.lock:
+            job = self.jobs.get(key)
+        if job is None or job.expires <= monotonic():
+            raise UpstreamError(404, 'Этот поиск больше не доступен.')
+        return job
+
+    def progress(self, key):
+        job = self.job(key)
+        raw = upstream(f'/api/jobs/{key}')
+        if not isinstance(raw, dict) or raw.get('status') not in ('running', 'finished'):
+            raise UpstreamError(502, 'Локальный Sirius вернул неизвестное состояние поиска.')
+        trace = trace_labels(raw.get('trace', []))
+        final = None
+        if raw['status'] == 'finished':
+            result = raw['result']
+            cards = [offer(item, job.anchor, live=True) for item in result['cards'][:job.limit]]
+            state = 'found' if cards else 'error' if result['status'] in ('unavailable', 'error') else 'empty'
+            final = response(cards, trace, state, result.get('detail', ''))
+        return {'status': raw['status'], 'trace': trace, 'result': final}
+
+    def cancel(self, key):
+        self.job(key)
+        return upstream('/api/cancel', {'id': key})

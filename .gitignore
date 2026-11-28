@@ -1,0 +1,15 @@
+.DS_Store
+.env*
+*.local
+.venv/
+__pycache__/
+*.py[cod]
+*.xlsx
+*.docx
+*.sqlite*
+*.gguf
+*.yml.gz
+node_modules/
+.next/
+*.tsbuildinfo
+web/next-env.d.ts

@@ -1,0 +1,72 @@
+import unittest
+from unittest.mock import patch
+
+import engine
+from local_sirius import LocalSirius, UpstreamError
+
+
+class DemoTests(unittest.TestCase):
+    def test_default_sirius_graph(self):
+        result = engine.recommend('b2b', ['meridian-mail'], 'sirius', 3, 'auto')
+        self.assertEqual(result['status'], 'found')
+        self.assertEqual([item['id'] for item in result['items']], ['meridian-backup', 'meridian-guard', 'meridian-vault'])
+        self.assertTrue(all(item['anchorName'] == 'Меридиан Почта' and 'синтетического' in item['sourceName'] for item in result['items']))
+
+    def test_filters_and_empty_result(self):
+        result = engine.recommend('b2b', ['meridian-mail', 'meridian-backup'], 'sirius', 3, 'backup')
+        self.assertEqual(result['status'], 'empty')
+        self.assertEqual(engine.recommend('b2c', ['meridian-mail'], 'sirius', 3, 'auto')['items'], [])
+        self.assertEqual(engine.recommend('b2b', ['coupon'], 'sirius', 3, 'auto')['items'], [])
+        self.assertEqual(engine.recommend('b2c', [], 'sirius', 3, 'auto')['items'], [])
+
+    def test_baseline_scores_and_ties(self):
+        co = engine.recommend('b2c', ['office-home'], 'copurchase', 3, 'auto')['items']
+        self.assertEqual([item['id'] for item in co], ['home-guard', 'office-pdf', 'home-backup'])
+        self.assertTrue(all('Совместная покупка' == item['relation'] for item in co))
+        popular = engine.recommend('b2c', [], 'popularity', 1, 'auto')['items']
+        self.assertEqual([item['id'] for item in popular], ['office-home'])
+
+    def test_request_validation(self):
+        request = {'audience': 'b2b', 'history': ['coupon', 'coupon'], 'algorithm': 'sirius', 'limit': 3}
+        self.assertEqual(engine.parse_request(request), ('b2b', ('coupon',), 'sirius', 3, 'auto'))
+        for bad in ({'limit': True}, {'limit': 4}, {'history': [12]}, {'topic': []}, {'audience': 'all'}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                engine.parse_request({**request, **bad})
+
+
+class PrivateAdapterTests(unittest.TestCase):
+    listing = [{'sku': 'DEMO-A', 'title': 'Demo product', 'article': 'A', 'display': 'Demo', 'preferred': 'B2B', 'warm': True}]
+
+    @patch('local_sirius.upstream')
+    def test_snapshot_does_not_claim_compatibility(self, fake):
+        fake.side_effect = [self.listing, {'known': True, 'count': 42, 'related': 3, 'cards': [
+            {'id': 'demo-b', 'name': 'Related product', 'url': 'https://example.com/offer', 'explanation': 'Похожее название'},
+        ]}]
+        result = LocalSirius().recommend('b2b', ['DEMO-A'], 'sirius', 3, 'backup')
+        self.assertEqual(result['items'][0]['relation'], 'Сигнал Sirius')
+        self.assertNotIn('sourceUrl', result['items'][0])
+        self.assertTrue(any('только при дополнительном веб-поиске' in event for event in result['trace']))
+        fake.assert_called_with('/api/sirius', {'sku': 'DEMO-A', 'segment': 'B2B', 'intent': 'backup'})
+
+    @patch('local_sirius.upstream')
+    def test_live_response_limit_and_provenance(self, fake):
+        key = 'job_test_1234567890'
+        source = {'id': 1, 'name': 'Found product', 'condition': 'Условие', 'quote': 'Цитата', 'source': 'https://example.com/evidence', 'url': 'javascript:unsafe', 'relation': 'backup'}
+        events = [{'kind': 'verified', 'text': 'Found product'}]
+        fake.side_effect = [self.listing, {'id': key}, {'status': 'running', 'trace': [], 'result': None},
+                            {'status': 'finished', 'trace': events, 'result': {'status': 'ok', 'cards': [source, {**source, 'id': 2}]}}]
+        adapter = LocalSirius()
+        self.assertEqual(adapter.search('b2b', ['DEMO-A'], 'sirius', 1, 'backup'), {'id': key})
+        self.assertEqual(adapter.progress(key)['status'], 'running')
+        result = adapter.progress(key)['result']
+        self.assertEqual(result['status'], 'found')
+        self.assertEqual(len(result['items']), 1)
+        self.assertEqual(result['items'][0]['sourceUrl'], 'https://example.com/evidence')
+        self.assertEqual(result['items'][0]['evidence'], 'Цитата')
+        self.assertNotIn('productUrl', result['items'][0])
+        with self.assertRaises(UpstreamError):
+            adapter.progress('unknown_job_123456')
+
+
+if __name__ == '__main__':
+    unittest.main()
