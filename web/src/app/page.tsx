@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ArchitectureView } from "@/components/architecture-view";
 import { RunPanel, type RunPhase } from "@/components/run-panel";
+import { SoftlineDemo } from "@/components/softline-demo";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 type Audience = "b2b" | "b2c";
@@ -487,11 +488,12 @@ export default function Studio() {
                     </div>
                   </div>
                   <section aria-labelledby="recommendations-title" className="recommendations">
-                    <div className="rec-heading">
+                    <div className="rec-heading flex-wrap">
                       <span className="rec-symbol"><Sparkles size={19} strokeWidth={1.8} aria-hidden /></span>
                       <div><h3 id="recommendations-title">Вам может подойти</h3>
                         <p>Подборка с пояснением к каждому товару.</p>
                       </div>
+                      <SoftlineDemo cards={items} />
                     </div>
                     <div className="rec-results" aria-busy={pending} aria-live="polite">
                       {items.length > 0 ? <div className="offers">{items.map((item) => <ProductCard key={item.id} item={item} onWhy={() => setSelectedItem(item)} />)}</div> :
