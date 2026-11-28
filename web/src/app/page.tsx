@@ -3,7 +3,7 @@
 import {
   ArrowDown, ArrowLeft, ArrowUpRight, Box, ChevronDown,
   Cloud, DatabaseBackup, FileText, FlaskConical, History, LayoutGrid, Link2, LoaderCircle, Mail,
-  Network, Package, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Terminal, X,
+  Network, Package, RotateCcw, Search, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Terminal, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserFrame, Field, Panel, Segmented } from "../components/studio-chrome";
@@ -169,6 +169,7 @@ export default function Studio() {
   const [tab, setTab] = useState<"overview" | "products">("overview");
   const [saved, setSaved] = useState(false);
   const [trace, setTrace] = useState<string[]>([]);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const jobId = useRef("");
   const searchAttempt = useRef(0);
 
@@ -198,6 +199,7 @@ export default function Studio() {
   async function run(next: Settings) {
     if (busy || searching || (bootstrap?.mode === "local-sirius" && next.history.length !== 1)) return;
     setBusy(true);
+    setMobileSettingsOpen(false);
     setTab("overview");
     setError("");
     setTrace([]);
@@ -325,8 +327,12 @@ export default function Studio() {
         </span>
       </div>
 
+      <button type="button" className="mobile-settings-toggle" aria-expanded={mobileSettingsOpen} aria-controls="studio-settings"
+        onClick={() => setMobileSettingsOpen((open) => !open)}>
+        <SlidersHorizontal size={16} aria-hidden /> <span>Параметры подбора</span> <ChevronDown size={15} aria-hidden />
+      </button>
       <div className="studio-grid">
-        <aside className="settings" aria-label="Настройки подбора">
+        <aside id="studio-settings" className={`settings${mobileSettingsOpen ? " settings-open" : ""}`} aria-label="Настройки подбора">
           <div className="settings-header"><h2>Параметры подбора</h2><button type="button" className="icon-action" onClick={reset} disabled={!settings || pending} title="Сбросить параметры" aria-label="Сбросить параметры"><RotateCcw size={15} /></button></div>
           {!settings ? <div role={error ? "alert" : "status"} className="settings-card loading-card">
             {error || "Загружаю сценарии…"}
