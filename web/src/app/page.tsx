@@ -2,7 +2,7 @@
 
 import {
   ArrowDown, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, Copy,
-  Cloud, DatabaseBackup, FileText, LayoutGrid, Link2, LoaderCircle, Mail, Monitor,
+  Cloud, DatabaseBackup, FileText, LayoutGrid, Link2, LoaderCircle, Mail,
   Network, Package, PanelRight, RotateCcw, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ArchitectureView } from "@/components/architecture-view";
 import { RunPanel, type RunPhase } from "@/components/run-panel";
-import { LiveSoftline } from "@/components/live-softline";
+import { ArchivePreview, type ArchivedPage } from "@/components/archive-preview";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 type Audience = "b2b" | "b2c";
@@ -26,6 +26,7 @@ type Bootstrap = {
   scenarios: Scenario[];
   topics: { id: string; label: string }[];
   liveSearch?: boolean;
+  previewArchive?: ArchivedPage;
 };
 type Item = Product & {
   reason: string; relation: string; sourceName: string; sourceUrl?: string;
@@ -224,7 +225,6 @@ export default function Studio() {
   const [searched, setSearched] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
-  const [showLiveCabinet, setShowLiveCabinet] = useState(false);
   const purchaseInput = useRef<HTMLInputElement>(null);
   const activeRun = useRef<{ jobId?: string } | null>(null);
   const runNumber = useRef(0);
@@ -486,22 +486,16 @@ export default function Studio() {
         </Sheet>}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
-        <BrowserFrame title="Превью" address={showLiveCabinet ? "lk.softline.ru / Личный кабинет" : "Макет личного кабинета Softline"}
+        <BrowserFrame title="Превью" address={bootstrap?.previewArchive ? `Из ZIP · ${bootstrap.previewArchive.title}` : "Макет личного кабинета Softline"}
           onReload={() => { if (applied) void run(applied); }}
           leading={<>{navigation}{!desktop && <Button type="button" size="sm" variant="outline" onClick={() => setMobileSettingsOpen(true)}>
             <SlidersHorizontal /> Параметры
           </Button>}</>}
-          action={<>
-            <Button type="button" size="sm" variant={showLiveCabinet ? "secondary" : "ghost"}
-              onClick={() => setShowLiveCabinet(!showLiveCabinet)} aria-pressed={showLiveCabinet}>
-              <Monitor /> Кабинет Softline
-            </Button>
-            <Button type="button" size="sm" variant={debugOpen ? "secondary" : "ghost"}
+          action={<Button type="button" size="sm" variant={debugOpen ? "secondary" : "ghost"}
             onClick={() => setDebugOpen(!debugOpen)} aria-pressed={debugOpen}>
             {pending ? <LoaderCircle className="spin" /> : <PanelRight />} Ход подбора
-            </Button>
-          </>}>
-            {showLiveCabinet ? <LiveSoftline>{recommendations}</LiveSoftline> : <div className="account">
+          </Button>}>
+            {bootstrap?.previewArchive ? <ArchivePreview page={bootstrap.previewArchive}>{recommendations}</ArchivePreview> : <div className="account">
               <header className="account-header">
                 <div className="account-brand"><span className="account-logo"><Box size={19} strokeWidth={1.8} /></span><div><strong>Softline</strong><small>Личный кабинет</small></div></div>
                 <span className="account-profile"><span className="account-avatar" aria-hidden>{shown?.audience === "b2c" ? "Ч" : "Б"}</span><span>{account}</span></span>

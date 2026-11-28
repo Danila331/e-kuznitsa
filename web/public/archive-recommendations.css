@@ -1,0 +1,35 @@
+#sirius-archive-recommendations {
+  box-sizing: border-box;
+  display: block;
+  min-width: 0;
+  margin: 18px 0 24px;
+  padding: 15px;
+  border: 1px solid #dce8e3;
+  border-radius: 12px;
+  background: #f5faf8;
+  color: #18342d;
+  font: 14px/1.45 system-ui, sans-serif;
+}
+#sirius-archive-recommendations * { box-sizing: border-box; }
+#sirius-archive-recommendations .rec-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+#sirius-archive-recommendations .rec-heading h3 { color: #18342d; font: 650 19px/1.2 system-ui, sans-serif; margin: 0; }
+#sirius-archive-recommendations .rec-heading p { margin: 3px 0 0; color: #4e665e; font-size: 12px; }
+#sirius-archive-recommendations .rec-symbol, #sirius-archive-recommendations .empty-icon {
+  display: inline-grid; place-items: center; flex: 0 0 33px; width: 33px; height: 33px;
+  border-radius: 8px; background: #e1f0e9; color: #166551;
+}
+#sirius-archive-recommendations .offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+#sirius-archive-recommendations .offer { min-width: 0; margin: 0; padding: 10px; border: 1px solid #dce8e3; border-radius: 9px; background: white; }
+#sirius-archive-recommendations .offer-body { display: flex; height: 100%; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+#sirius-archive-recommendations .offer-art { display: none; }
+#sirius-archive-recommendations .offer-category { color: #14644f; font-size: 11px; font-weight: 650; }
+#sirius-archive-recommendations .offer h4 { color: #18342d; margin: 0; font: 650 14px/1.3 system-ui, sans-serif; }
+#sirius-archive-recommendations .offer p { margin: 0; color: #4e665e; font-size: 12px; }
+#sirius-archive-recommendations .offer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 5px; }
+#sirius-archive-recommendations .offer-actions :is(button,a) {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 0; border: 0;
+  background: transparent; color: #14644f; font: 650 12px/1.3 system-ui, sans-serif;
+  cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+#sirius-archive-recommendations .rec-empty { display: grid; justify-items: start; gap: 4px; }
+#sirius-archive-recommendations .rec-empty p { margin: 0; color: #4e665e; font-size: 12px; }

@@ -6,8 +6,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 from urllib.parse import urlsplit
+from zipfile import BadZipFile
 
 import engine
+from archive_preview import ArchivePreview, CSP, PREFIX, PreviewFile
 from local_sirius import LocalSirius, UpstreamError, valid_job_id
 
 
@@ -21,7 +23,8 @@ def loopback_authority(url):
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, port, local_sirius=False):
+    def __init__(self, port, local_sirius=False, preview=None):
+        self.preview = preview
         self.adapter = LocalSirius() if local_sirius else None
         super().__init__(('127.0.0.1', port), Handler)
 
@@ -36,9 +39,13 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, {'error': 'Некорректный HTTP-запрос или недоступный метод.'}, head_only=self.command == 'HEAD')
 
     def reply(self, status, obj, *, head_only=False):
-        data = json.dumps(obj, ensure_ascii=False, separators=(',', ':')).encode()
+        archive_file = isinstance(obj, PreviewFile)
+        data = obj.data if archive_file else json.dumps(obj, ensure_ascii=False, separators=(',', ':')).encode()
         self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Type', obj.content_type if archive_file else 'application/json; charset=utf-8')
+        if archive_file:
+            self.send_header('Content-Security-Policy', CSP)
+            self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
@@ -65,7 +72,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/healthz':
                 return 200, {'ok': True, 'mode': 'local-sirius' if adapter else 'synthetic'}
             if path == '/api/bootstrap':
-                return 200, adapter.bootstrap() if adapter else engine.bootstrap()
+                payload = adapter.bootstrap() if adapter else engine.bootstrap()
+                if self.server.preview:
+                    payload['previewArchive'] = {'title': self.server.preview.title, 'src': PREFIX + 'index.html'}
+                return 200, payload
+            if self.server.preview and path.startswith(PREFIX):
+                asset = self.server.preview.lookup(path)
+                if asset is not None:
+                    return 200, asset
             if adapter and path.startswith('/api/jobs/'):
                 key = path.removeprefix('/api/jobs/')
                 if valid_job_id(key):
@@ -130,10 +144,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8772)
     parser.add_argument('--local-sirius', action='store_true', help='Connect to the separate private Sirius server on port 8765.')
+    parser.add_argument('--preview-archive', help='Local ZIP with an index.html snapshot for the center pane.')
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('--port must be between 1 and 65535')
-    with Server(args.port, args.local_sirius) as server:
+    try:
+        preview = ArchivePreview(args.preview_archive) if args.preview_archive else None
+    except (OSError, KeyError, ValueError, BadZipFile) as exc:
+        parser.error(f'Не удалось открыть ZIP предпросмотра: {exc}')
+    with Server(args.port, args.local_sirius, preview) as server:
         mode = 'local-sirius' if args.local_sirius else 'synthetic'
         print(f'http://127.0.0.1:{args.port} ({mode})', flush=True)
         try:
