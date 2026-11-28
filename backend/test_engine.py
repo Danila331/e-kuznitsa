@@ -38,6 +38,23 @@ class PrivateAdapterTests(unittest.TestCase):
     listing = [{'sku': 'DEMO-A', 'title': 'Demo product', 'article': 'A', 'display': 'Demo', 'preferred': 'B2B', 'warm': True}]
 
     @patch('local_sirius.upstream')
+    def test_purchase_ages_reach_ranking_and_search(self, fake):
+        listing = self.listing + [{**self.listing[0], 'sku': 'DEMO-B', 'display': 'Second'}]
+        fake.return_value = listing
+        adapter = LocalSirius()
+        query, anchor = adapter.prepare('b2b', ['DEMO-A','DEMO-B'], 'sirius', 'auto',
+                                        history_ages={'DEMO-A': 44, 'DEMO-B': 0})
+        self.assertEqual(query['history'], [{'sku':'DEMO-A','weeks_ago':44}, {'sku':'DEMO-B','weeks_ago':0}])
+        self.assertEqual((query['search_sku'], anchor), ('DEMO-B','Second'))
+        one, _ = adapter.prepare('b2b',['DEMO-A'],'sirius','auto',history_ages={'DEMO-A':2})
+        self.assertEqual(one['history'],[{'sku':'DEMO-A','weeks_ago':2}])
+        legacy, _ = adapter.prepare('b2b',['DEMO-A'],'sirius','auto')
+        self.assertEqual(legacy['sku'],'DEMO-A')
+        for bad in ({'OTHER':0}, {'DEMO-A':None}, {'DEMO-A':True}, {'DEMO-A':-1}, {'DEMO-A':1.5}):
+            with self.assertRaises(ValueError):
+                adapter.prepare('b2b',['DEMO-A'],'sirius','auto',history_ages=bad)
+
+    @patch('local_sirius.upstream')
     def test_run_starts_search_only_when_no_cards(self, fake):
         empty = {'known': False, 'cards': []}
         card = {'id': 'part', 'name': 'Related product', 'url': 'https://example.com/offer'}

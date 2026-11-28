@@ -173,7 +173,7 @@ class LocalSirius:
             'products': products, 'scenarios': scenarios, 'topics': public_topics(), 'multiHistory': multiple,
         }
 
-    def prepare(self, audience, history, algorithm, topic, *, search_sku=None):
+    def prepare(self, audience, history, algorithm, topic, *, search_sku=None, history_ages=None):
         if algorithm != 'sirius':
             raise ValueError('Локальный Sirius поддерживает только метод Sirius.')
         history = tuple(dict.fromkeys(history))
@@ -184,25 +184,33 @@ class LocalSirius:
             raise ValueError('Выберите точный SKU локального каталога.')
         if search_sku is not None and (not isinstance(search_sku, str) or search_sku not in history):
             raise ValueError('Выберите товар для веб-поиска из истории покупок.')
-        anchor = search_sku if search_sku is not None else min(history)
+        if history_ages is None:
+            history_ages = {}
+        if not isinstance(history_ages, dict) or not history_ages.keys() <= set(history):
+            raise ValueError('Давность можно указать только для выбранных покупок.')
+        if any(type(age) is not int or not 0 <= age <= 2**53 - 1 for age in history_ages.values()):
+            raise ValueError('Давность покупки должна быть целым неотрицательным числом недель.')
+        def age(sku):
+            return history_ages.get(sku, DEFAULT_WEEKS_AGO)
+        anchor = search_sku if search_sku is not None else min(history, key=lambda sku: (age(sku), sku))
         payload = {'segment': audience.upper(), 'intent': topic}
-        if len(history) == 1:
+        if len(history) == 1 and age(history[0]) == DEFAULT_WEEKS_AGO:
             payload['sku'] = history[0]
         else:
-            payload['history'] = [{'sku': sku, 'weeks_ago': DEFAULT_WEEKS_AGO} for sku in history]
+            payload['history'] = [{'sku': sku, 'weeks_ago': age(sku)} for sku in history]
             payload['search_sku'] = anchor
         return payload, listing[anchor]['display']
 
-    def recommend(self, audience, history, algorithm, limit, topic, *, search_sku=None):
+    def recommend(self, audience, history, algorithm, limit, topic, *, search_sku=None, history_ages=None):
         if not history and algorithm == 'sirius':
             if search_sku is not None:
                 raise ValueError('Выберите товар для веб-поиска из истории покупок.')
             return response([], ['История покупок пуста.'], 'empty', 'Выберите купленный товар для расчёта Sirius.')
-        payload, anchor = self.prepare(audience, history, algorithm, topic, search_sku=search_sku)
+        payload, anchor = self.prepare(audience, history, algorithm, topic, search_sku=search_sku, history_ages=history_ages)
         ranked = upstream('/api/sirius', payload)
         if not isinstance(ranked, dict) or not isinstance(ranked.get('cards'), list):
             raise UpstreamError(502, 'Локальный Sirius вернул неожиданный формат рекомендаций.')
-        ranked_context = 'История покупок' if 'history' in payload else anchor
+        ranked_context = 'История покупок' if len(history) > 1 else anchor
         cards = [offer(item, ranked_context, live=False) for item in ranked['cards'][:limit]]
         trace = [f"Сегмент {audience.upper()} · источник расчёта: исторический снимок Sirius."]
         if topic != 'auto':
@@ -219,21 +227,21 @@ class LocalSirius:
             result['protocolTop3'] = ranked['protocol_top3']
         return result
 
-    def run(self, audience, history, algorithm, limit, topic, *, mailboxes='', search_sku=None):
-        result = self.recommend(audience, history, algorithm, limit, topic, search_sku=search_sku)
+    def run(self, audience, history, algorithm, limit, topic, *, mailboxes='', search_sku=None, history_ages=None):
+        result = self.recommend(audience, history, algorithm, limit, topic, search_sku=search_sku, history_ages=history_ages)
         if result['items'] or not history:
             return result
         trace = [*result['trace'], 'Sirius не нашёл подходящих карточек. Запускаю проверку открытых источников.']
         try:
-            job = self.search(audience, history, algorithm, limit, topic, mailboxes=mailboxes, search_sku=search_sku)
+            job = self.search(audience, history, algorithm, limit, topic, mailboxes=mailboxes, search_sku=search_sku, history_ages=history_ages)
         except UpstreamError as exc:
             return {**result, 'trace': [*trace, str(exc)], 'status': 'error', 'detail': str(exc)}
         return {**result, 'trace': trace, 'searchId': job['id']}
 
-    def search(self, audience, history, algorithm, limit, topic, *, mailboxes='', search_sku=None):
+    def search(self, audience, history, algorithm, limit, topic, *, mailboxes='', search_sku=None, history_ages=None):
         if mailboxes not in ('', '0', '5', '25'):
             raise ValueError('Для резервного копирования укажите 0, 5 или 25 почтовых ящиков.')
-        payload, anchor = self.prepare(audience, history, algorithm, topic, search_sku=search_sku)
+        payload, anchor = self.prepare(audience, history, algorithm, topic, search_sku=search_sku, history_ages=history_ages)
         if topic == 'backup' and mailboxes:
             payload['units'] = mailboxes
         reply = upstream('/api/search', payload)
@@ -278,7 +286,9 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description='Подбор Sirius с автоматической проверкой открытых источников.')
-    parser.add_argument('--sku', required=True, action='append', help='Купленный SKU. Можно указать несколько раз.')
+    parser.add_argument('--sku', action='append', default=[], help='Купленный SKU. Можно указать несколько раз.')
+    parser.add_argument('--purchase', nargs=2, action='append', default=[], metavar=('SKU','WEEKS'),
+                        help='Купленный товар с давностью в неделях. Можно повторять.')
     parser.add_argument('--search-sku', help='Товар из истории для дополнительного веб-поиска.')
     parser.add_argument('--audience', choices=('b2b', 'b2c'), required=True)
     parser.add_argument('--topic', choices=[topic['id'] for topic in public_topics()], default='auto')
@@ -288,9 +298,18 @@ def main():
     adapter = LocalSirius()
     key = None
     try:
-        parameters = parse_request({'audience': args.audience, 'history': args.sku, 'algorithm': 'sirius',
+        if not args.sku and not args.purchase:
+            raise ValueError('Укажите покупку через --sku или --purchase SKU WEEKS.')
+        ages = {sku: DEFAULT_WEEKS_AGO for sku in args.sku}
+        for sku, raw_age in args.purchase:
+            age = int(raw_age)
+            if not 0 <= age <= 2**53 - 1:
+                raise ValueError('Давность должна быть неотрицательным числом недель.')
+            ages[sku] = min(ages.get(sku, age), age)
+        history = list(dict.fromkeys([*args.sku, *ages]))
+        parameters = parse_request({'audience': args.audience, 'history': history, 'algorithm': 'sirius',
                                     'topic': args.topic, 'limit': args.limit}, history_limit=LOCAL_HISTORY_LIMIT)
-        result = adapter.run(*parameters, mailboxes=args.mailboxes, search_sku=args.search_sku)
+        result = adapter.run(*parameters, mailboxes=args.mailboxes, search_sku=args.search_sku, history_ages=ages)
         key = result.get('searchId')
         if key:
             rank_trace = result['trace']

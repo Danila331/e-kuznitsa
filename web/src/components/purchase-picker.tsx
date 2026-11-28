@@ -21,10 +21,11 @@ function reference(product: CatalogProduct) {
   return product.article && product.article !== product.id ? `${product.article} · ${product.id}` : product.id;
 }
 
-export function PurchasePicker({ products, selected, single, inputRef, open, onOpenChange, onChange }: {
+export function PurchasePicker({ products, selected, single, ages, onAgeChange, inputRef, open, onOpenChange, onChange }: {
   products: CatalogProduct[]; selected: string[]; single: boolean;
   inputRef: Ref<HTMLInputElement>; open: boolean; onOpenChange: (open: boolean) => void;
   onChange: (ids: string[]) => void;
+  ages?: Record<string, string>; onAgeChange: (id: string, value: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const matching = query.trim() ? products.filter((product) => matches(product, query)) : products;
@@ -98,6 +99,12 @@ export function PurchasePicker({ products, selected, single, inputRef, open, onO
           <span className="mt-1 block wrap-anywhere font-mono text-[11px] leading-snug text-muted-foreground">
             {reference(product)}{product.warm === undefined ? "" : product.warm ? " · в обучении" : " · новый для модели"}
           </span>
+          {ages && <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <span>Недель назад</span>
+            <Input aria-label={`Недель с покупки ${product.name}`} type="number" min={0} max={Number.MAX_SAFE_INTEGER}
+              step={1} required className="h-7 w-20 text-xs" value={ages[product.id] ?? "26"}
+              onChange={(event) => onAgeChange(product.id, event.target.value)} />
+          </label>}
         </div>
         <Button type="button" variant="ghost" size="icon-xs" className="-mt-0.5 text-muted-foreground"
           aria-label={`Убрать ${product.name}`} onClick={() => onChange(selected.filter((id) => id !== product.id))}>

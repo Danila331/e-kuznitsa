@@ -38,7 +38,7 @@ type Result = {
   protocolTop3?: ProtocolItem[];
 };
 type Mailboxes = "" | "0" | "5" | "25";
-type Settings = { audience: Audience; history: string[]; limit: Limit; topic: string; mailboxes: Mailboxes; searchSku: string };
+type Settings = { audience: Audience; history: string[]; ages: Record<string, string>; limit: Limit; topic: string; mailboxes: Mailboxes; searchSku: string };
 type Job = { status: string; trace: string[]; result: Result | null };
 
 type WorkspaceView = "studio" | "architecture";
@@ -101,13 +101,19 @@ function defaults(bootstrap: Bootstrap): Settings {
   return {
     audience: scenario?.audience ?? "b2b",
     history: scenario?.history ?? (bootstrap.products[0] ? [bootstrap.products[0].id] : []),
-    limit: "3", topic: "auto", mailboxes: "", searchSku: "",
+    ages: {}, limit: "3", topic: "auto", mailboxes: "", searchSku: "",
   };
 }
 
 function requestBody(settings: Settings) {
-  const { audience, history, limit, topic, mailboxes, searchSku } = settings;
+  const { audience, history, ages, limit, topic, mailboxes, searchSku } = settings;
+  const overrides = Object.fromEntries(history.flatMap((id) => {
+    const text = ages[id];
+    if (text === undefined || text === "26") return [];
+    return [[id, text.trim() === "" ? null : Number(text)]];
+  }));
   return { audience, history, algorithm: "sirius", limit: Number(limit), topic,
+    ...(Object.keys(overrides).length ? { history_ages: overrides } : {}),
     ...(topic === "backup" && mailboxes ? { mailboxes } : {}), ...(searchSku ? { search_sku: searchSku } : {}) };
 }
 
@@ -368,12 +374,13 @@ export default function Studio() {
     if (!scenario || !settings) return;
     setScenarioId(id);
     setCatalogOpen(false);
-    setSettings({ ...settings, audience: scenario.audience, history: scenario.history, topic: "auto", mailboxes: "", searchSku: "" });
+    setSettings({ ...settings, audience: scenario.audience, history: scenario.history, ages: {}, topic: "auto", mailboxes: "", searchSku: "" });
   }
 
   function editHistory(ids: string[]) {
     setScenarioId("");
     setSettings((previous) => previous && ({ ...previous, history: ids,
+      ages: Object.fromEntries(Object.entries(previous.ages).filter(([id]) => ids.includes(id))),
       searchSku: ids.includes(previous.searchSku) ? previous.searchSku : "" }));
   }
 
@@ -429,14 +436,18 @@ export default function Studio() {
           </Field>}
           <Field label="История покупок" htmlFor="purchase-search" aside={local && <span className="ml-auto text-[12px] text-muted-foreground">{settings.history.length} SKU</span>}>
             <PurchasePicker products={products} selected={settings.history} single={single}
+              ages={local && !single ? settings.ages : undefined}
+              onAgeChange={(id, value) => {
+                setScenarioId("");
+                setSettings({ ...settings, ages: { ...settings.ages, [id]: value } });
+              }}
               inputRef={purchaseInput} open={catalogOpen} onOpenChange={setCatalogOpen} onChange={editHistory} />
-            {local && !single && settings.history.length > 0 && <p className="text-[12px] text-muted-foreground">Давность каждой покупки в демо · 26 недель</p>}
           </Field>
         </Panel>
         <Panel title="Условия подбора">
           {local && bootstrap.liveSearch && settings.history.length > 1 && <Field label="Товар для веб-поиска" htmlFor="search-sku">
             <Select id="search-sku" value={settings.searchSku} onChange={(searchSku) => setSettings({ ...settings, searchSku })}>
-              <option value="">Первый по SKU</option>
+              <option value="">Самая недавняя покупка</option>
               {settings.history.map((sku) => <option value={sku} key={sku}>{productById.get(sku)?.display || productById.get(sku)?.name || sku}</option>)}
             </Select>
           </Field>}

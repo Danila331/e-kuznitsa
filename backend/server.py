@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = self.request_body()
                 if adapter:
                     params = engine.parse_request(body, history_limit=LOCAL_HISTORY_LIMIT)
-                    result = adapter.run(*params, mailboxes=body.get('mailboxes', ''), search_sku=body.get('search_sku'))
+                    result = adapter.run(*params, mailboxes=body.get('mailboxes', ''), search_sku=body.get('search_sku'), history_ages=body.get('history_ages'))
                 else:
                     result = engine.recommend(*engine.parse_request(body))
                 return (202 if 'searchId' in result else 200), result
@@ -84,12 +84,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = self.request_body()
                 if adapter:
                     params = engine.parse_request(body, history_limit=LOCAL_HISTORY_LIMIT)
-                    return 200, adapter.recommend(*params, search_sku=body.get('search_sku'))
+                    return 200, adapter.recommend(*params, search_sku=body.get('search_sku'), history_ages=body.get('history_ages'))
                 return 200, engine.recommend(*engine.parse_request(body))
             if adapter and path == '/api/search':
                 body = self.request_body()
                 params = engine.parse_request(body, history_limit=LOCAL_HISTORY_LIMIT)
-                return 202, adapter.search(*params, mailboxes=body.get('mailboxes', ''), search_sku=body.get('search_sku'))
+                return 202, adapter.search(*params, mailboxes=body.get('mailboxes', ''), search_sku=body.get('search_sku'), history_ages=body.get('history_ages'))
             if adapter and path == '/api/cancel':
                 obj = self.request_body()
                 key = obj.get('id') if isinstance(obj, dict) else None
