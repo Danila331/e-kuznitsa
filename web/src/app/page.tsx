@@ -432,14 +432,14 @@ export default function Studio() {
               options={[{ value: "1", label: "1" }, { value: "2", label: "2" }, { value: "3", label: "3" }]}
               onChange={(limit) => setSettings({ ...settings, limit })} />
           </Field>
+          <div className="grid gap-2">
+            <Button type="submit" className="w-full" disabled={pending || (local && settings.history.length !== 1)}>
+              {pending ? <LoaderCircle className="spin" /> : <Sparkles aria-hidden />}
+              {pending ? "Подбор выполняется…" : "Запустить подбор"}
+            </Button>
+            {dirty && <p className="text-[12px] text-muted-foreground" role="status">Настройки применятся при запуске.</p>}
+          </div>
         </Panel>
-      </div>
-      <div className="shrink-0 border-t p-4">
-        <Button type="submit" className="w-full" disabled={pending || (local && settings.history.length !== 1)}>
-          {pending ? <LoaderCircle className="spin" /> : <Sparkles aria-hidden />}
-          {pending ? "Подбор выполняется…" : "Запустить подбор"}
-        </Button>
-        {dirty && <p className="mt-2 text-[12px] text-muted-foreground" role="status">Настройки применятся при запуске.</p>}
       </div>
     </form>}
   </section>;
