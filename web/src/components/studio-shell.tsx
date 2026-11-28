@@ -53,9 +53,9 @@ function StandStatus({ mode, count, liveSearch, unavailable }: {
 }
 
 // SidebarBody and PageBar use the Widget Studio AppShell spacing and interaction states.
-export function StudioShell({ children, onReset, onFind, mode, count, liveSearch, unavailable, ready, action }: {
-  children: ReactNode; onReset: () => void; onFind: () => void; mode?: string; count: number;
-  liveSearch?: boolean; unavailable: boolean; ready: boolean; action: ReactNode;
+export function StudioShell({ children, onReset, onFind, mode, count, liveSearch, unavailable, ready, view }: {
+  children: (navigation: ReactNode) => ReactNode; onReset: () => void; onFind: () => void; mode?: string; count: number;
+  liveSearch?: boolean; unavailable: boolean; ready: boolean; view: "studio" | "architecture";
 }) {
   const desktop = useMediaQuery("(min-width: 1024px)", true);
   const [collapsed, setCollapsed] = useState(false);
@@ -100,7 +100,7 @@ export function StudioShell({ children, onReset, onFind, mode, count, liveSearch
 
   const sidebar = <div className="flex h-full min-h-0 flex-col">
     <div className="flex h-12 shrink-0 items-center gap-2 pr-2 pl-3">
-      <a href="#studio-top" onClick={() => { if (!desktop) setMobileOpen(false); }} className="min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+      <a href="#studio" onClick={() => { if (!desktop) setMobileOpen(false); }} className="min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex size-[22px] shrink-0 items-center justify-center rounded-[6px] bg-brand text-white"><Sparkles className="size-3.5" aria-hidden /></span>
           <span className="truncate text-[14px] leading-none font-semibold tracking-[-0.01em]">Sirius <span className="ml-0.5 font-normal text-muted-foreground">AI</span></span>
@@ -123,10 +123,10 @@ export function StudioShell({ children, onReset, onFind, mode, count, liveSearch
     </div>
     <nav className="mt-4 shrink-0 space-y-px px-2" aria-label="Разделы стенда">
       <div className="flex h-7 items-center px-2 text-[12px] font-medium text-muted-foreground">Стенд</div>
-      <a className={ITEM} href="#studio-top" aria-current="page" onClick={() => { if (!desktop) setMobileOpen(false); }}>
+      <a className={ITEM} href="#studio" aria-current={view === "studio" ? "page" : undefined} onClick={() => { if (!desktop) setMobileOpen(false); }}>
         <Code2 className={ICON} /> Рекомендации на сайте
       </a>
-      <a className={ITEM} href="/architecture.svg" target="_blank" rel="noreferrer" onClick={() => { if (!desktop) setMobileOpen(false); }}>
+      <a className={ITEM} href="#architecture" aria-current={view === "architecture" ? "page" : undefined} onClick={() => { if (!desktop) setMobileOpen(false); }}>
         <Network className={ICON} /> Архитектура
       </a>
     </nav>
@@ -149,19 +149,14 @@ export function StudioShell({ children, onReset, onFind, mode, count, liveSearch
       </SheetContent>
     </Sheet>}
     <main className="relative flex min-w-0 flex-1 flex-col bg-background">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+      {children(!sidebarOpen && (
         <Tooltip>
-          <TooltipTrigger render={<Button variant="ghost" size="icon-sm" className={cn("text-muted-foreground", sidebarOpen && desktop && "lg:hidden")} onClick={() => toggleSidebar(true)} aria-label="Показать боковую панель" />}>
-            <Menu className="lg:hidden" /><PanelLeft className="max-lg:hidden" />
+          <TooltipTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => toggleSidebar(true)} aria-label="Показать боковую панель" />}>
+            {desktop ? <PanelLeft /> : <Menu />}
           </TooltipTrigger>
           <TooltipContent>Показать панель</TooltipContent>
         </Tooltip>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2 pl-1">
-          <span className="truncate text-[14px] font-medium">Рекомендации на сайте</span>
-        </div>
-        {action}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      ))}
     </main>
   </div>;
 }

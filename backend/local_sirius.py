@@ -6,10 +6,10 @@ from itertools import islice
 import json
 import re
 from threading import Lock
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 
-from engine import public_topics
+from engine import parse_request, public_topics
 
 
 RELATIONS = {
@@ -192,6 +192,17 @@ class LocalSirius:
         detail = 'Товар отсутствует в обучающем срезе.' if not ranked['known'] else 'После проверки связей, наличия и аудитории подходящих предложений нет.'
         return response([], trace, 'empty', detail)
 
+    def run(self, audience, history, algorithm, limit, topic, *, mailboxes=''):
+        result = self.recommend(audience, history, algorithm, limit, topic)
+        if result['items'] or not history:
+            return result
+        trace = [*result['trace'], 'Sirius не нашёл подходящих карточек. Запускаю проверку открытых источников.']
+        try:
+            job = self.search(audience, history, algorithm, limit, topic, mailboxes=mailboxes)
+        except UpstreamError as exc:
+            return response([], [*trace, str(exc)], 'error', str(exc))
+        return {**result, 'trace': trace, 'searchId': job['id']}
+
     def search(self, audience, history, algorithm, limit, topic, *, mailboxes=''):
         if mailboxes not in ('', '0', '5', '25'):
             raise ValueError('Для резервного копирования укажите 0, 5 или 25 почтовых ящиков.')
@@ -234,3 +245,48 @@ class LocalSirius:
     def cancel(self, key):
         self.job(key)
         return upstream('/api/cancel', {'id': key})
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Подбор Sirius с автоматической проверкой открытых источников.')
+    parser.add_argument('--sku', required=True)
+    parser.add_argument('--audience', choices=('b2b', 'b2c'), required=True)
+    parser.add_argument('--topic', choices=[topic['id'] for topic in public_topics()], default='auto')
+    parser.add_argument('--limit', type=int, choices=range(1, 4), default=3)
+    parser.add_argument('--mailboxes', choices=('0', '5', '25'), default='')
+    args = parser.parse_args()
+    parameters = parse_request({'audience': args.audience, 'history': [args.sku], 'algorithm': 'sirius',
+                                'topic': args.topic, 'limit': args.limit})
+    adapter = LocalSirius()
+    key = None
+    try:
+        result = adapter.run(*parameters, mailboxes=args.mailboxes)
+        key = result.get('searchId')
+        if key:
+            rank_trace = result['trace']
+            deadline = monotonic() + 120
+            while True:
+                job = adapter.progress(key)
+                if job['status'] == 'finished':
+                    result = {**job['result'], 'trace': [*rank_trace, *job['trace']]}
+                    key = None
+                    break
+                if monotonic() >= deadline:
+                    raise UpstreamError(504, 'Истекло время ожидания проверки источников.')
+                sleep(0.75)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return int(result['status'] == 'error')
+    except (ValueError, UpstreamError) as exc:
+        parser.exit(1, f'{exc}\n')
+    finally:
+        if key:
+            try:
+                adapter.cancel(key)
+            except UpstreamError:
+                pass
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -71,6 +71,14 @@ class Handler(BaseHTTPRequestHandler):
                 if valid_job_id(key):
                     return 200, adapter.progress(key)
         if method == 'POST':
+            if path == '/api/run':
+                body = self.request_body()
+                params = engine.parse_request(body)
+                if adapter:
+                    result = adapter.run(*params, mailboxes=body.get('mailboxes', ''))
+                else:
+                    result = engine.recommend(*params)
+                return (202 if 'searchId' in result else 200), result
             if path == '/api/recommend':
                 params = engine.parse_request(self.request_body())
                 return 200, adapter.recommend(*params) if adapter else engine.recommend(*params)

@@ -104,6 +104,5 @@ export function PurchasePicker({ products, selected, local, inputRef, open, onOp
         </Button>
       </li>)}
     </ul> : <p className="text-[12px] text-muted-foreground">История пуста</p>}
-    {local && <p className="text-[12px] leading-snug text-muted-foreground">Один купленный товар за запуск.</p>}
   </div>;
 }

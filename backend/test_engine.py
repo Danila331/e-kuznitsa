@@ -38,6 +38,31 @@ class PrivateAdapterTests(unittest.TestCase):
     listing = [{'sku': 'DEMO-A', 'title': 'Demo product', 'article': 'A', 'display': 'Demo', 'preferred': 'B2B', 'warm': True}]
 
     @patch('local_sirius.upstream')
+    def test_run_starts_search_only_when_no_cards(self, fake):
+        empty = {'known': False, 'cards': []}
+        card = {'id': 'part', 'name': 'Related product', 'url': 'https://example.com/offer'}
+        adapter = LocalSirius()
+        fake.side_effect = [self.listing, {'known': True, 'count': 1, 'related': 1, 'cards': [card]}]
+        result = adapter.run('b2b', ['DEMO-A'], 'sirius', 3, 'backup', mailboxes='5')
+        self.assertEqual([item['id'] for item in result['items']], ['part'])
+        self.assertNotIn('searchId', result)
+        self.assertEqual(fake.call_count, 2)
+        key = 'job_test_1234567890'
+        fake.side_effect = [self.listing, empty, self.listing, {'id': key}]
+        result = adapter.run('b2b', ['DEMO-A'], 'sirius', 3, 'backup', mailboxes='5')
+        self.assertEqual(result['searchId'], key)
+        fake.assert_called_with('/api/search', {'sku': 'DEMO-A', 'segment': 'B2B', 'intent': 'backup', 'units': '5'})
+
+    @patch('local_sirius.upstream')
+    def test_run_represents_unavailable_web_search_as_error(self, fake):
+        fake.side_effect = [self.listing, {'known': False, 'cards': []}, self.listing,
+                            UpstreamError(503, 'Модель недоступна.')]
+        result = LocalSirius().run('b2b', ['DEMO-A'], 'sirius', 3, 'auto')
+        self.assertEqual(result['status'], 'error')
+        self.assertEqual(result['detail'], 'Модель недоступна.')
+        self.assertNotIn('searchId', result)
+
+    @patch('local_sirius.upstream')
     def test_snapshot_does_not_claim_compatibility(self, fake):
         fake.side_effect = [self.listing, {'known': True, 'count': 42, 'related': 3, 'cards': [
             {'id': 'demo-b', 'name': 'Related product', 'url': 'https://example.com/offer', 'explanation': 'Похожее название'},

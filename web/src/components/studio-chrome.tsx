@@ -14,7 +14,7 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="grid gap-4 border-t py-4 first:border-t-0">
+    <section className="grid gap-3.5 border-t py-3.5 first:border-t-0">
       <h2 className="text-[14px] font-medium">{title}</h2>
       {children}
     </section>
@@ -33,7 +33,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-1.5">
       <div className="flex items-baseline gap-2">
         {htmlFor ? <Label htmlFor={htmlFor} className="text-[13px]">{label}</Label> : <span className="text-[13px] font-medium">{label}</span>}
         {aside}
@@ -100,11 +100,15 @@ export function BrowserFrame({
   address,
   children,
   onReload,
+  leading,
+  action,
 }: {
   title?: string;
   address: string;
   children: ReactNode;
   onReload: () => void;
+  leading?: ReactNode;
+  action?: ReactNode;
 }) {
   const titleId = useId();
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
@@ -112,8 +116,12 @@ export function BrowserFrame({
   return (
     <section aria-labelledby={titleId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 id={titleId} className="mr-auto text-[14px] font-medium">{title}</h2>
-        <Segmented label="Устройство" value={device} onChange={setDevice} options={devices} />
+        {leading}
+        <h2 id={titleId} className="mr-auto text-[14px] font-medium max-sm:sr-only">{title}</h2>
+        <div className="ml-auto flex items-center gap-2">
+          <Segmented label="Устройство" value={device} onChange={setDevice} options={devices} />
+          {action}
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-xl border bg-background dark:bg-card">

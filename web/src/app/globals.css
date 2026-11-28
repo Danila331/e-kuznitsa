@@ -279,7 +279,6 @@ button:not(:disabled), summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }
 }
-.preview-column { min-width: 0; }
 .preview-content { display: flex; }
 .account { display: flex; flex-direction: column; width: 100%; min-width: 0; color: var(--account-text); background: white; }
 .account-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px clamp(13px, 2.65cqi, 25px); border-bottom: 1px solid #eff3f1; }
@@ -353,10 +352,6 @@ button:not(:disabled), summary { cursor: pointer; }
 .rec-empty { display: grid; justify-items: center; text-align: center; padding: 24px 15px; border: 1px dashed #c7dcd5; border-radius: 11px; color: #20433d; background: #fbfdfc; }
 .empty-icon { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 9px; border-radius: 10px; background: #e6f3ed; color: var(--account-accent); }
 .rec-empty p { margin-top: 4px; color: var(--account-muted); font-size: 13px; max-width: 48ch; overflow-wrap: anywhere; }
-.secondary-button { display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 7px 10px; border: 1px solid #c0d9d1; border-radius: 7px; color: var(--account-accent); font-weight: 600; font-size: 13px; }
-.secondary-button:hover { background: #e9f7f0; }
-.feedback { padding: 8px 10px; margin-block: 6px; color: var(--account-muted); font-size: 13px; }
-.feedback-error { background: #fff2f0; color: #892f29; border: 1px solid #efcdc9; border-radius: 7px; }
 .account-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--account-line); padding: 10px clamp(13px, 2.65cqi, 25px); color: var(--account-muted); font-size: 11px; }
 .purchased h2 { font-size: 25px; letter-spacing: -.035em; font-weight: 670; margin: 6px 0 14px; }
 .purchased ul { display: grid; gap: 8px; }
@@ -364,16 +359,6 @@ button:not(:disabled), summary { cursor: pointer; }
 .purchased li strong { display: block; font-size: 14px; }
 .purchased li div span, .purchased p { font-size: 13px; color: var(--account-muted); }
 
-.trace { margin-top: 10px; border: 1px solid var(--border); border-radius: 9px; padding: 0 12px; font-size: 13px; }
-.trace summary { display: flex; align-items: center; gap: 8px; list-style: none; padding: 10px 0; font-weight: 550; }
-.trace summary::-webkit-details-marker { display: none; }
-.trace summary > svg { color: var(--muted-foreground); flex-shrink: 0; }
-.trace summary span:first-of-type { flex: 1; }
-.trace[open] summary > svg:last-child { transform: rotate(180deg); }
-.trace-count { color: var(--muted-foreground); font-size: 12px; }
-.trace p, .trace ol { border-top: 1px solid var(--border); color: var(--muted-foreground); padding-block: 10px; }
-.trace ol { padding-left: 21px; list-style: decimal; }
-.trace li { padding: 3px; overflow-wrap: anywhere; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -405,4 +390,9 @@ button:not(:disabled), summary { cursor: pointer; }
   .account-hero::after { inset-inline-start: 36%; background-position: center, 68% center; }
   .offer-art { min-height: 64px; }
   .account-profile > span:last-child { display: none; }
+}
+
+.architecture-canvas {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 26%, transparent) 0.7px, transparent 0.7px);
+  background-size: 16px 16px;
 }

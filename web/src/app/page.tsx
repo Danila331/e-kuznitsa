@@ -1,18 +1,22 @@
 "use client";
 
 import {
-  ArrowDown, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, Code2, Copy, Database,
-  Cloud, DatabaseBackup, FileText, Globe, LayoutGrid, Link2, LoaderCircle, Mail,
-  Network, Package, RotateCcw, Search, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Terminal, X,
+  ArrowDown, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, Copy,
+  Cloud, DatabaseBackup, FileText, LayoutGrid, Link2, LoaderCircle, Mail,
+  Network, Package, PanelRight, RotateCcw, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BrowserFrame, Field, Panel, Segmented } from "@/components/studio-chrome";
 import { PurchasePicker, type CatalogProduct as Product } from "@/components/purchase-picker";
 import { StudioShell } from "@/components/studio-shell";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ArchitectureView } from "@/components/architecture-view";
+import { RunPanel, type RunPhase } from "@/components/run-panel";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 type Audience = "b2b" | "b2c";
-type Algorithm = "sirius" | "copurchase" | "popularity";
 type Limit = "1" | "2" | "3";
 type Scenario = { id: string; label: string; audience: Audience; history: string[] };
 type Bootstrap = {
@@ -20,7 +24,6 @@ type Bootstrap = {
   products: Product[];
   scenarios: Scenario[];
   topics: { id: string; label: string }[];
-  algorithms?: Algorithm[];
   liveSearch?: boolean;
 };
 type Item = Product & {
@@ -29,17 +32,26 @@ type Item = Product & {
   productUrl?: string; evidence?: string;
 };
 type Result = {
-  items: Item[]; trace: string[]; algorithm: Algorithm; mode: string; status?: string; detail?: string;
+  items: Item[]; trace: string[]; status: "found" | "empty" | "error"; detail: string; searchId?: string;
 };
 type Mailboxes = "" | "0" | "5" | "25";
-type Settings = { audience: Audience; history: string[]; algorithm: Algorithm; limit: Limit; topic: string; mailboxes: Mailboxes };
+type Settings = { audience: Audience; history: string[]; limit: Limit; topic: string; mailboxes: Mailboxes };
 type Job = { status: string; trace: string[]; result: Result | null };
 
-const methods: Record<Algorithm, { label: string; description: string }> = {
-  sirius: { label: "Sirius", description: "Предлагает товары с объяснимой связью с покупкой." },
-  copurchase: { label: "Совместные покупки", description: "Считает частоту появления товаров в одной корзине." },
-  popularity: { label: "Популярность", description: "Сортирует доступные товары по частоте покупок." },
-};
+type WorkspaceView = "studio" | "architecture";
+
+function subscribeToView(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+
+function readView(): WorkspaceView {
+  return window.location.hash === "#architecture" ? "architecture" : "studio";
+}
+
+function initialView(): WorkspaceView {
+  return "studio";
+}
 
 const artIcons = { backup: DatabaseBackup, security: ShieldCheck, mail: Mail, office: FileText, network: Network, storage: Cloud, other: Box };
 type Art = keyof typeof artIcons;
@@ -86,79 +98,40 @@ function defaults(bootstrap: Bootstrap): Settings {
   return {
     audience: scenario?.audience ?? "b2b",
     history: scenario?.history ?? (bootstrap.products[0] ? [bootstrap.products[0].id] : []),
-    algorithm: "sirius", limit: "3", topic: "auto", mailboxes: "",
+    limit: "3", topic: "auto", mailboxes: "",
   };
 }
 
-function requestBody(settings: Settings, webSearch = false) {
-  const { audience, history, algorithm, limit, topic, mailboxes } = settings;
-  return {
-    audience, history, algorithm, limit: Number(limit), topic,
-    ...(webSearch && topic === "backup" ? { mailboxes } : {}),
-  };
+function requestBody(settings: Settings) {
+  const { audience, history, limit, topic, mailboxes } = settings;
+  return { audience, history, algorithm: "sirius", limit: Number(limit), topic, ...(topic === "backup" && mailboxes ? { mailboxes } : {}) };
 }
 
-function RequestLine({ settings, webSearch }: { settings?: Settings; webSearch: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const endpoint = webSearch ? "/api/search" : "/api/recommend";
-  const payload = settings && JSON.stringify(requestBody(settings, webSearch));
+function CopyRequest({ settings }: { settings: Settings }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  useEffect(() => {
-    setCopied(false);
-    setFailed(false);
-  }, [payload, endpoint]);
 
   async function copy() {
-    if (!payload) return;
-    const escaped = payload.replaceAll("'", "'\\''");
     try {
-      await navigator.clipboard.writeText(`curl -sS --json '${escaped}' '${window.location.origin}${endpoint}'`);
-      setCopied(true);
-      setFailed(false);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1750);
+      const escaped = JSON.stringify(requestBody(settings)).replaceAll("'", "'\\''");
+      await navigator.clipboard.writeText(`curl -sS --json '${escaped}' '${window.location.origin}/api/run'`);
+      setState("copied");
     } catch {
-      setFailed(true);
+      setState("failed");
     }
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState("idle"), 1800);
   }
 
-  return <div className="min-w-0">
-    <div className="flex h-11 w-fit max-w-full items-center gap-4 rounded-lg bg-[#141517] pr-1.5 pl-3.5 ring-1 ring-border dark:ring-white/8">
-      <code className="min-w-0 truncate font-mono text-[12px] text-white/90" title={payload}>
-        <span className="text-[#ff7a8f]">curl</span> <span className="text-[#9cc4ff]">--json</span>{" "}
-        <span className="text-[#a8e1b8]">{"'"}{payload ?? "{}"}{"'"}</span>{" "}
-        <span className="text-white/70">{endpoint}</span>
-      </code>
-      <button type="button" disabled={!payload} onClick={() => void copy()}
-        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-white/10 px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-white/16 disabled:opacity-50">
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-        {copied ? "Скопировано" : "Скопировать запрос"}
-      </button>
-    </div>
-    {failed && <p className="mt-2 text-[12px] text-destructive" role="status">Буфер обмена недоступен.</p>}
-  </div>;
-}
-
-function Summary({ bootstrap, settings }: { bootstrap?: Bootstrap; settings?: Settings }) {
-  const rows = [
-    { Icon: Database, label: "Каталог", value: bootstrap ? `${bootstrap.products.length} товаров` : "Загрузка…" },
-    { Icon: Code2, label: "Алгоритм", value: settings ? methods[settings.algorithm].label : "—" },
-    { Icon: Package, label: "Максимум карточек", value: settings?.limit ?? "—" },
-    { Icon: Globe, label: "Веб-поиск", value: bootstrap ? bootstrap.liveSearch ? "Доступен" : "Выключен" : "—" },
-  ];
-  return <section aria-label="Как устроено" className="grid content-start self-start border-y py-2 lg:border-y-0 lg:border-l lg:py-0 lg:pl-6">
-    <h2 className="flex h-8 items-center text-[12px] font-medium text-muted-foreground">Как устроено</h2>
-    <dl>
-      {rows.map(({ Icon, label, value }) => <div key={label} className="flex h-9 items-center gap-2.5 text-[13px]">
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <dt className="min-w-0 truncate">{label}</dt>
-        <dd className="tnum ml-auto shrink-0 text-right text-[13px] text-muted-foreground">{value}</dd>
-      </div>)}
-    </dl>
-  </section>;
+  return <Tooltip>
+    <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground"
+      aria-label="Скопировать запрос подбора" onClick={() => void copy()} />}>
+      {state === "copied" ? <Check /> : <Copy />}
+    </TooltipTrigger>
+    <TooltipContent>{state === "copied" ? "Запрос скопирован" : state === "failed" ? "Буфер обмена недоступен" : "Скопировать запрос curl"}</TooltipContent>
+  </Tooltip>;
 }
 
 function Select({ id, value, onChange, children }: {
@@ -232,24 +205,27 @@ function ReasonDialog({ item, onClose }: { item: Item | null; onClose: () => voi
 }
 
 export default function Studio() {
+  const view = useSyncExternalStore(subscribeToView, readView, initialView);
+  const desktop = useMediaQuery("(min-width: 1024px)", true);
+  const docked = useMediaQuery("(min-width: 1280px)");
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [settings, setSettings] = useState<Settings>();
   const [applied, setApplied] = useState<Settings>();
   const [scenarioId, setScenarioId] = useState("");
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const [searchNotice, setSearchNotice] = useState("");
+  const [phase, setPhase] = useState<RunPhase>("idle");
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [tab, setTab] = useState<"overview" | "products">("overview");
-  const [saved, setSaved] = useState(false);
-  const [trace, setTrace] = useState<string[]>([]);
+  const [rankTrace, setRankTrace] = useState<string[]>([]);
+  const [webTrace, setWebTrace] = useState<string[]>([]);
+  const [searched, setSearched] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
   const purchaseInput = useRef<HTMLInputElement>(null);
-  const jobId = useRef("");
-  const searchAttempt = useRef(0);
+  const activeRun = useRef<{ jobId?: string } | null>(null);
+  const runNumber = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -260,87 +236,38 @@ export default function Studio() {
       setSettings(starting);
       setScenarioId(data.scenarios[0]?.id ?? "");
       setApplied(starting);
-      setBusy(true);
-      const initial = await api<Result>("/api/recommend", "POST", requestBody(starting));
-      if (!active) return;
-      setResult(initial);
-      setTrace(initial.trace);
+      const run = {};
+      activeRun.current = run;
+      setPhase("ranking");
+      try {
+        const initial = await api<Result>("/api/recommend", "POST", requestBody(starting));
+        if (!active || activeRun.current !== run) return;
+        setResult(initial);
+        setRankTrace(initial.trace);
+        setPhase("done");
+      } catch (failure) {
+        if (!active || activeRun.current !== run) return;
+        setError(failure instanceof Error ? failure.message : "Не удалось загрузить начальную подборку.");
+        setPhase("error");
+      } finally {
+        if (activeRun.current === run) activeRun.current = null;
+      }
     }).catch((failure: Error) => {
       if (active) setError(failure.message);
-    }).finally(() => {
-      if (active) setBusy(false);
     });
     return () => { active = false; };
   }, []);
 
-  async function run(next: Settings) {
-    if (busy || searching || (bootstrap?.mode === "local-sirius" && next.history.length !== 1)) return;
-    setBusy(true);
-    setMobileSettingsOpen(false);
-    setTab("overview");
-    setError("");
-    setTrace([]);
-    setSearchNotice("");
-    setResult(undefined);
-    setApplied(next);
-    try {
-      const data = await api<Result>("/api/recommend", "POST", requestBody(next));
-      setResult(data);
-      setTrace(data.trace);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Не удалось запустить подбор.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  useEffect(() => {
+    if (view !== "studio" || !catalogOpen) return;
+    const frame = requestAnimationFrame(() => {
+      purchaseInput.current?.scrollIntoView({ block: "nearest" });
+      purchaseInput.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [catalogOpen, view]);
 
-  async function search() {
-    if (!settings || !canSearch || searching) return;
-    const attempt = ++searchAttempt.current;
-    setSearching(true);
-    setSearchNotice("");
-    setError("");
-    try {
-      const job = await api<{ id: string }>("/api/search", "POST", requestBody(settings, true));
-      if (attempt !== searchAttempt.current) {
-        await api("/api/cancel", "POST", job);
-        return;
-      }
-      jobId.current = job.id;
-      for (;;) {
-        const update = await api<Job>(`/api/jobs/${encodeURIComponent(job.id)}`);
-        if (attempt !== searchAttempt.current) return;
-        setTrace(update.trace);
-        if (update.status !== "running") {
-          if (!update.result) throw new Error("Поиск завершился без результата.");
-          setResult(update.result);
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 800));
-        if (attempt !== searchAttempt.current) return;
-      }
-    } catch (failure) {
-      if (attempt === searchAttempt.current) setError(failure instanceof Error ? failure.message : "Не удалось выполнить поиск.");
-    } finally {
-      if (attempt === searchAttempt.current) {
-        jobId.current = "";
-        setSearching(false);
-      }
-    }
-  }
-
-  async function cancelSearch() {
-    searchAttempt.current += 1;
-    setSearching(false);
-    setSearchNotice("Поиск остановлен.");
-    const id = jobId.current;
-    jobId.current = "";
-    if (id) {
-      try { await api("/api/cancel", "POST", { id }); }
-      catch (failure) { setError(failure instanceof Error ? failure.message : "Не удалось отменить поиск на сервере."); }
-    }
-  }
-
+  const pending = phase === "ranking" || phase === "searching";
   const local = bootstrap?.mode === "local-sirius";
   const products = bootstrap?.products ?? [];
   const scenarios = bootstrap?.scenarios ?? [];
@@ -348,24 +275,82 @@ export default function Studio() {
   const shown = applied ?? settings;
   const history = shown?.history.map((id) => productById.get(id)).filter((product): product is Product => Boolean(product)) ?? [];
   const items = result?.items ?? [];
-  const dirty = Boolean(settings && applied && JSON.stringify(requestBody(local ? { ...settings, topic: "auto" } : settings)) !==
-    JSON.stringify(requestBody(local ? { ...applied, topic: "auto" } : applied)));
-  const algorithms = bootstrap?.algorithms ?? ["sirius", "copurchase", "popularity"] as Algorithm[];
+  const dirty = Boolean(settings && applied && JSON.stringify(requestBody(settings)) !== JSON.stringify(requestBody(applied)));
   const account = shown?.audience === "b2c" ? "Частный покупатель" : "Покупатель для бизнеса";
-  const canSearch = Boolean(local && bootstrap?.liveSearch && result && !items.length && result.status !== "error" && !dirty);
-  const pending = busy || searching;
+
+  async function run(next: Settings) {
+    if (activeRun.current || (local && next.history.length !== 1)) return;
+    runNumber.current += 1;
+    const current: { jobId?: string } = {};
+    activeRun.current = current;
+    setPhase("ranking");
+    setMobileSettingsOpen(false);
+    setCatalogOpen(false);
+    setTab("overview");
+    setError("");
+    setRankTrace([]);
+    setWebTrace([]);
+    setSearched(false);
+    setResult(undefined);
+    setApplied(next);
+    if (docked) setDebugOpen(true);
+    try {
+      const initial = await api<Result>("/api/run", "POST", requestBody(next));
+      setRankTrace(initial.trace);
+      setResult(initial);
+      if (!initial.searchId) {
+        setError(initial.status === "error" ? initial.detail : "");
+        setPhase(initial.status === "error" ? "error" : "done");
+        return;
+      }
+
+      current.jobId = initial.searchId;
+      setSearched(true);
+      setPhase("searching");
+      while (activeRun.current === current) {
+        const update = await api<Job>(`/api/jobs/${encodeURIComponent(current.jobId)}`);
+        if (activeRun.current !== current) return;
+        setWebTrace(update.trace);
+        if (update.status === "finished") {
+          if (!update.result) throw new Error("Поиск завершился без ответа.");
+          setResult(update.result);
+          setError(update.result.status === "error" ? update.result.detail : "");
+          setPhase(update.result.status === "error" ? "error" : "done");
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      }
+    } catch (failure) {
+      if (activeRun.current !== current) return;
+      setError(failure instanceof Error ? failure.message : "Не удалось завершить подбор.");
+      setPhase("error");
+    } finally {
+      if (activeRun.current === current) activeRun.current = null;
+    }
+  }
+
+  async function cancelSearch() {
+    const id = activeRun.current?.jobId;
+    if (!id) return;
+    const cancelledRun = runNumber.current;
+    activeRun.current = null;
+    setPhase("cancelled");
+    try {
+      await api("/api/cancel", "POST", { id });
+    } catch (failure) {
+      if (runNumber.current === cancelledRun) {
+        setError(failure instanceof Error ? failure.message : "Не удалось остановить поиск на сервере.");
+        setPhase("error");
+      }
+    }
+  }
 
   function chooseScenario(id: string) {
     const scenario = scenarios.find((entry) => entry.id === id);
-    setScenarioId(scenario?.id ?? "");
+    if (!scenario || !settings) return;
+    setScenarioId(id);
     setCatalogOpen(false);
-    setSettings((previous) => previous && ({
-      ...previous,
-      audience: scenario?.audience ?? previous.audience,
-      history: scenario?.history ?? previous.history,
-      topic: "auto",
-      mailboxes: "",
-    }));
+    setSettings({ ...settings, audience: scenario.audience, history: scenario.history, topic: "auto", mailboxes: "" });
   }
 
   function editHistory(ids: string[]) {
@@ -375,116 +360,114 @@ export default function Studio() {
 
   function reset() {
     if (!bootstrap || pending) return;
-    const next = defaults(bootstrap);
-    setSettings(next);
+    setSettings(defaults(bootstrap));
     setScenarioId(scenarios[0]?.id ?? "");
     setCatalogOpen(false);
-    void run(next);
+    if (view === "architecture") window.location.hash = "#studio";
+    if (!desktop) setMobileSettingsOpen(true);
   }
 
   function findProduct() {
-    setMobileSettingsOpen(true);
+    if (view === "architecture") window.location.hash = "#studio";
+    if (!desktop) setMobileSettingsOpen(true);
     setCatalogOpen(true);
-    requestAnimationFrame(() => {
-      purchaseInput.current?.scrollIntoView({ block: "center" });
-      purchaseInput.current?.focus({ preventScroll: true });
-    });
   }
 
+  const settingsPanel = <section className="flex h-full min-h-0 flex-col bg-background" aria-labelledby="settings-title">
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+      <h2 id="settings-title" className="mr-auto text-[14px] font-medium">Параметры подбора</h2>
+      {settings && <CopyRequest settings={settings} />}
+      <Tooltip>
+        <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" disabled={!settings || pending} className="text-muted-foreground"
+          aria-label="Вернуть параметры по умолчанию" onClick={reset} />}><RotateCcw /></TooltipTrigger>
+        <TooltipContent>Вернуть параметры по умолчанию</TooltipContent>
+      </Tooltip>
+      {!desktop && <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Закрыть параметры"
+        onClick={() => { setMobileSettingsOpen(false); setCatalogOpen(false); }}><X /></Button>}
+    </div>
+    {!settings ? <div role={error ? "alert" : "status"} className="grid gap-2 p-4 text-muted-foreground">
+      {error || "Загружаем каталог…"}
+      {error && <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => window.location.reload()}>Повторить</Button>}
+    </div> : <form onSubmit={(event) => { event.preventDefault(); void run(settings); }} className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4">
+        <Panel title="Профиль клиента">
+          <Field label="Аудитория">
+            <Segmented label="Аудитория" value={settings.audience}
+              options={[{ value: "b2b", label: "B2B · Компания" }, { value: "b2c", label: "B2C · Частное лицо" }]}
+              onChange={(audience) => {
+                if (audience !== settings.audience) {
+                  setSettings({ ...settings, audience });
+                  setScenarioId("");
+                }
+              }} />
+          </Field>
+          {scenarios.some((entry) => entry.audience === settings.audience) && <Field label="Сценарий" htmlFor="scenario">
+            <Select id="scenario" value={scenarioId} onChange={chooseScenario}>
+              <option value="" disabled>Свои настройки</option>
+              {scenarios.filter((entry) => entry.audience === settings.audience).map((entry) =>
+                <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+            </Select>
+          </Field>}
+          <Field label="История покупок" htmlFor="purchase-search" aside={local && <span className="ml-auto text-[12px] text-muted-foreground">1 товар</span>}>
+            <PurchasePicker products={products} selected={settings.history} local={local}
+              inputRef={purchaseInput} open={catalogOpen} onOpenChange={setCatalogOpen} onChange={editHistory} />
+          </Field>
+        </Panel>
+        <Panel title="Условия подбора">
+          {bootstrap && <Field label={local ? "Направление веб-поиска" : "Направление подбора"} htmlFor="topic">
+            <Select id="topic" value={settings.topic} onChange={(topic) => setSettings({ ...settings, topic, mailboxes: "" })}>
+              {bootstrap.topics.map((topic) => <option value={topic.id} key={topic.id}>{topic.label}</option>)}
+            </Select>
+          </Field>}
+          {local && bootstrap?.liveSearch && settings.topic === "backup" && <Field label="Количество почтовых ящиков" htmlFor="mailboxes">
+            <Select id="mailboxes" value={settings.mailboxes} onChange={(mailboxes) => setSettings({ ...settings, mailboxes: mailboxes as Mailboxes })}>
+              <option value="">Неизвестно</option>
+              <option value="5">5 ящиков</option>
+              <option value="25">25 ящиков</option>
+              <option value="0">Почта не используется</option>
+            </Select>
+          </Field>}
+          <Field label="Лимит карточек">
+            <Segmented label="Лимит карточек" value={settings.limit}
+              options={[{ value: "1", label: "1" }, { value: "2", label: "2" }, { value: "3", label: "3" }]}
+              onChange={(limit) => setSettings({ ...settings, limit })} />
+          </Field>
+        </Panel>
+      </div>
+      <div className="shrink-0 border-t p-4">
+        <Button type="submit" className="w-full" disabled={pending || (local && settings.history.length !== 1)}>
+          {pending ? <LoaderCircle className="spin" /> : <Sparkles aria-hidden />}
+          {pending ? "Подбор выполняется…" : "Запустить подбор"}
+        </Button>
+        {dirty && <p className="mt-2 text-[12px] text-muted-foreground" role="status">Настройки применятся при запуске.</p>}
+      </div>
+    </form>}
+  </section>;
+
+  const debug = <RunPanel phase={phase} rankTrace={rankTrace} webTrace={webTrace} searched={searched}
+    cardCount={items.length} error={error} onClose={() => setDebugOpen(false)} onCancel={() => void cancelSearch()} />;
+
   return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} unavailable={Boolean(error)}
-    ready={Boolean(settings)} onReset={reset} onFind={findProduct}
-    action={<Button size="sm" type="submit" form="studio-form" disabled={!settings || pending || (local && settings.history.length !== 1)}>
-      {busy ? <LoaderCircle className="spin" /> : <Sparkles aria-hidden />}
-      {busy ? "Подбираю товары…" : "Запустить подбор"}
-    </Button>}>
-    <div id="studio-top" className="mx-auto max-w-[1180px] px-5 pt-6 pb-24 sm:px-8">
-      <header className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12">
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
-          <h1 className="text-[34px] leading-[1.08] font-semibold tracking-[-0.03em] sm:text-[40px]">
-            Рекомендации в кабинете
-            <br />
-            <span className="text-muted-foreground">Softline.</span>
-          </h1>
-          <p className="max-w-[560px] text-[15px] leading-relaxed text-pretty text-muted-foreground">
-            Выберите покупки и настройте подбор. Справа появится тот же блок рекомендаций, который увидит покупатель в макете кабинета.
-          </p>
-          <RequestLine settings={settings} webSearch={canSearch} />
-        </div>
-        <Summary bootstrap={bootstrap} settings={settings} />
-      </header>
+    ready={Boolean(settings)} onReset={reset} onFind={findProduct} view={view}>
+    {(navigation) => view === "architecture" ? <ArchitectureView navigation={navigation} /> : <div className="flex h-full min-h-0 min-w-0">
+      {desktop ? <aside className="w-[296px] shrink-0 border-r 2xl:w-[320px]" aria-label="Настройки стенда">{settingsPanel}</aside> :
+        <Sheet open={mobileSettingsOpen} onOpenChange={(open) => { setMobileSettingsOpen(open); if (!open) setCatalogOpen(false); }}>
+          <SheetContent side="left" showCloseButton={false} className="w-[min(360px,100vw)]! max-w-none gap-0 p-0">
+            <SheetTitle className="sr-only">Параметры подбора</SheetTitle>
+            {settingsPanel}
+          </SheetContent>
+        </Sheet>}
 
-      <button type="button" className="mt-8 flex h-9 w-full items-center gap-2 rounded-lg border px-2.5 text-[13px] font-medium lg:hidden"
-        aria-expanded={mobileSettingsOpen} aria-controls="studio-settings" onClick={() => { setCatalogOpen(false); setMobileSettingsOpen((open) => !open); }}>
-        <SlidersHorizontal className="size-4" aria-hidden /><span className="flex-1 text-left">Параметры подбора</span><ChevronDown className="size-4" aria-hidden />
-      </button>
-      <div className="grid gap-8 max-lg:mt-3 lg:mt-8 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-        <aside id="studio-settings" className={`min-w-0 ${mobileSettingsOpen ? "block" : "hidden lg:block"}`} aria-label="Параметры подбора">
-          {!settings ? <div role={error ? "alert" : "status"} className="grid gap-2 border-y py-4 text-muted-foreground">
-            {error || "Загружаю сценарии…"}
-            {error && <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => window.location.reload()}>Повторить</Button>}
-          </div> : <form id="studio-form" onSubmit={(event) => { event.preventDefault(); void run(settings); }} className="grid min-w-0 content-start gap-3">
-            <div className="border-y">
-              <Panel title="Профиль клиента">
-                <Field label="Аудитория">
-                  <Segmented label="Аудитория" value={settings.audience}
-                    options={[{ value: "b2b", label: "B2B · Компания" }, { value: "b2c", label: "B2C · Частное лицо" }]}
-                    onChange={(audience) => {
-                      if (audience !== settings.audience) {
-                        setSettings({ ...settings, audience });
-                        setScenarioId("");
-                      }
-                    }} />
-                </Field>
-                {scenarios.some((entry) => entry.audience === settings.audience) && <Field label="Сценарий" htmlFor="scenario">
-                  <Select id="scenario" value={scenarioId} onChange={chooseScenario}>
-                    <option value="" disabled>Свои настройки</option>
-                    {scenarios.filter((entry) => entry.audience === settings.audience).map((entry) =>
-                      <option key={entry.id} value={entry.id}>{entry.label}</option>)}
-                  </Select>
-                </Field>}
-                <Field label="История покупок" htmlFor="purchase-search" aside={<span className="tnum ml-auto text-xs text-muted-foreground">{settings.history.length} выбрано</span>}>
-                  <PurchasePicker products={products} selected={settings.history} local={local}
-                    inputRef={purchaseInput} open={catalogOpen} onOpenChange={setCatalogOpen} onChange={editHistory} />
-                </Field>
-              </Panel>
-              <Panel title="Параметры скрипта">
-                <Field label="Алгоритм" htmlFor="algorithm">
-                  <Select id="algorithm" value={settings.algorithm}
-                    onChange={(algorithm) => setSettings({ ...settings, algorithm: algorithm as Algorithm, topic: "auto", mailboxes: "" })}>
-                    {algorithms.map((key) => <option value={key} key={key}>{methods[key].label}</option>)}
-                  </Select>
-                  <p className="text-xs leading-snug text-muted-foreground">{methods[settings.algorithm].description}</p>
-                </Field>
-                {settings.algorithm === "sirius" && bootstrap && <Field label={local ? "Направление веб-поиска" : "Направление подбора"} htmlFor="topic">
-                  <Select id="topic" value={settings.topic} onChange={(topic) => setSettings({ ...settings, topic, mailboxes: "" })}>
-                    {bootstrap.topics.map((topic) => <option value={topic.id} key={topic.id}>{topic.label}</option>)}
-                  </Select>
-                </Field>}
-                {local && bootstrap?.liveSearch && settings.topic === "backup" && <Field label="Количество почтовых ящиков" htmlFor="mailboxes">
-                  <Select id="mailboxes" value={settings.mailboxes} onChange={(mailboxes) => setSettings({ ...settings, mailboxes: mailboxes as Mailboxes })}>
-                    <option value="">Неизвестно</option>
-                    <option value="5">5 ящиков</option>
-                    <option value="25">25 ящиков</option>
-                    <option value="0">Почта не используется</option>
-                  </Select>
-                </Field>}
-                <Field label="Лимит карточек">
-                  <Segmented label="Лимит карточек" value={settings.limit}
-                    options={[{ value: "1", label: "1" }, { value: "2", label: "2" }, { value: "3", label: "3" }]}
-                    onChange={(limit) => setSettings({ ...settings, limit })} />
-                </Field>
-              </Panel>
-            </div>
-            {dirty && <p className="px-1 text-xs text-muted-foreground" role="status">Запустите подбор, чтобы применить новые параметры.</p>}
-            <button type="button" onClick={reset} disabled={pending}
-              className="inline-flex w-fit items-center gap-1.5 px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-              <RotateCcw className="size-3.5" aria-hidden /> Вернуть настройки по умолчанию
-            </button>
-          </form>}
-        </aside>
-
-        <div id="preview" className="min-w-0 lg:sticky lg:top-4 lg:self-start">
-          <BrowserFrame title="Превью" address="store.softline.ru / Личный кабинет" onReload={() => { if (settings) void run(settings); }}>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
+        <BrowserFrame title="Превью" address="store.softline.ru / Личный кабинет"
+          onReload={() => { if (applied) void run(applied); }}
+          leading={<>{navigation}{!desktop && <Button type="button" size="sm" variant="outline" onClick={() => setMobileSettingsOpen(true)}>
+            <SlidersHorizontal /> Параметры
+          </Button>}</>}
+          action={<Button type="button" size="sm" variant={debugOpen ? "secondary" : "ghost"}
+            onClick={() => setDebugOpen(!debugOpen)} aria-pressed={debugOpen}>
+            {pending ? <LoaderCircle className="spin" /> : <PanelRight />} Ход подбора
+          </Button>}>
             <div className="account">
               <header className="account-header">
                 <div className="account-brand"><span className="account-logo"><Box size={19} strokeWidth={1.8} /></span><div><strong>Softline</strong><small>Личный кабинет</small></div></div>
@@ -507,20 +490,23 @@ export default function Studio() {
                     <div className="rec-heading">
                       <span className="rec-symbol"><Sparkles size={19} strokeWidth={1.8} aria-hidden /></span>
                       <div><h3 id="recommendations-title">Вам может подойти</h3>
-                        <p>{applied?.algorithm === "popularity" ? "Популярные предложения для вашей аудитории." : "Подборка с пояснением к каждому товару."}</p>
+                        <p>Подборка с пояснением к каждому товару.</p>
                       </div>
                     </div>
-                    {error && <p className="feedback feedback-error" role="alert">{error}</p>}
                     <div className="rec-results" aria-busy={pending} aria-live="polite">
                       {items.length > 0 ? <div className="offers">{items.map((item) => <ProductCard key={item.id} item={item} onWhy={() => setSelectedItem(item)} />)}</div> :
                         <div className="rec-empty">
                           <span className="empty-icon">{pending ? <LoaderCircle className="spin" size={22} /> : <Package size={22} strokeWidth={1.6} />}</span>
-                          <strong>{searching ? "Ищем подтверждение в открытых источниках" : busy ? "Подбираем предложения" : result?.status === "error" ? "Поиск не завершился" : result ? "Подходящих рекомендаций пока нет" : "Подборка появится здесь"}</strong>
-                          <p>{pending ? "Ход подбора можно открыть под превью." : result?.detail || (result ? "Измените направление или сравните результат с другим алгоритмом." : "Выберите сценарий и запустите подбор.")}</p>
-                          {searching ? <button type="button" className="secondary-button" onClick={() => void cancelSearch()}><X size={15} /> Остановить поиск</button> :
-                            canSearch && <button type="button" className="secondary-button" onClick={() => void search()}><Search size={15} /> Найти в открытых источниках</button>}
+                          <strong>{phase === "searching" ? "Проверяем открытые источники"
+                            : phase === "ranking" ? "Подбираем предложения"
+                            : phase === "cancelled" ? "Веб-поиск остановлен"
+                            : phase === "error" ? "Подбор не завершился"
+                            : result ? "Подходящих рекомендаций пока нет" : "Подборка появится здесь"}</strong>
+                          <p>{phase === "searching" ? "Ищем подтверждение товарной связи и подходящее предложение."
+                            : phase === "ranking" ? "Sirius проверяет историю покупок."
+                            : phase === "cancelled" ? "Можно изменить параметры и запустить подбор снова."
+                            : error || result?.detail || "Выберите покупку и запустите подбор."}</p>
                         </div>}
-                      {searchNotice && <p className="feedback" role="status">{searchNotice}</p>}
                     </div>
                   </section>
                 </> : <section className="purchased" aria-labelledby="purchased-title">
@@ -533,15 +519,16 @@ export default function Studio() {
               </div>
               <footer className="account-footer"><span>Предпросмотр личного кабинета</span><span>Sirius · {shown?.audience?.toUpperCase() ?? "B2B"}</span></footer>
             </div>
-          </BrowserFrame>
-          <details className="trace">
-            <summary><Terminal size={16} aria-hidden /><span>Ход подбора</span><span className="trace-count">{trace.length ? trace.length : pending ? "В работе" : "Ожидание"}</span><ChevronDown size={15} aria-hidden /></summary>
-            {trace.length ? <ol>{trace.map((entry, index) => <li key={`${index}-${entry}`}>{entry}</li>)}</ol> :
-              <p>{pending ? "Ожидаем первый этап." : "Запустите подбор, чтобы увидеть этапы расчёта."}</p>}
-          </details>
-        </div>
+        </BrowserFrame>
       </div>
-    </div>
-    <ReasonDialog item={selectedItem} onClose={() => setSelectedItem(null)} />
+      {docked ? debugOpen && <aside className="w-[288px] shrink-0 border-l 2xl:w-[320px]" aria-label="Журнал подбора">{debug}</aside> :
+        <Sheet open={debugOpen} onOpenChange={setDebugOpen}>
+          <SheetContent side="right" showCloseButton={false} className="w-[min(420px,100vw)]! max-w-none gap-0 p-0 sm:max-w-none">
+            <SheetTitle className="sr-only">Ход подбора</SheetTitle>
+            {debug}
+          </SheetContent>
+        </Sheet>}
+      <ReasonDialog item={selectedItem} onClose={() => setSelectedItem(null)} />
+    </div>}
   </StudioShell>;
 }
