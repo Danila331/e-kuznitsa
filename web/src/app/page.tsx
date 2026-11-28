@@ -1,17 +1,19 @@
 "use client";
 
 import {
-  ArrowDown, ArrowLeft, ArrowUpRight, Box, ChevronDown,
-  Cloud, DatabaseBackup, FileText, FlaskConical, History, LayoutGrid, Link2, LoaderCircle, Mail,
+  ArrowDown, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, Code2, Copy, Database,
+  Cloud, DatabaseBackup, FileText, Globe, LayoutGrid, Link2, LoaderCircle, Mail,
   Network, Package, RotateCcw, Search, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Terminal, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BrowserFrame, Field, Panel, Segmented } from "../components/studio-chrome";
+import { BrowserFrame, Field, Panel, Segmented } from "@/components/studio-chrome";
+import { PurchasePicker, type CatalogProduct as Product } from "@/components/purchase-picker";
+import { StudioShell } from "@/components/studio-shell";
+import { Button } from "@/components/ui/button";
 
 type Audience = "b2b" | "b2c";
 type Algorithm = "sirius" | "copurchase" | "popularity";
 type Limit = "1" | "2" | "3";
-type Product = { id: string; name: string; category: string; article?: string };
 type Scenario = { id: string; label: string; audience: Audience; history: string[] };
 type Bootstrap = {
   mode: string;
@@ -29,7 +31,8 @@ type Item = Product & {
 type Result = {
   items: Item[]; trace: string[]; algorithm: Algorithm; mode: string; status?: string; detail?: string;
 };
-type Settings = { audience: Audience; history: string[]; algorithm: Algorithm; limit: Limit; topic: string };
+type Mailboxes = "" | "0" | "5" | "25";
+type Settings = { audience: Audience; history: string[]; algorithm: Algorithm; limit: Limit; topic: string; mailboxes: Mailboxes };
 type Job = { status: string; trace: string[]; result: Result | null };
 
 const methods: Record<Algorithm, { label: string; description: string }> = {
@@ -83,17 +86,91 @@ function defaults(bootstrap: Bootstrap): Settings {
   return {
     audience: scenario?.audience ?? "b2b",
     history: scenario?.history ?? (bootstrap.products[0] ? [bootstrap.products[0].id] : []),
-    algorithm: "sirius", limit: "3", topic: "auto",
+    algorithm: "sirius", limit: "3", topic: "auto", mailboxes: "",
   };
 }
 
-function Select({ id, value, onChange, children, label }: {
-  id: string; value: string; onChange: (value: string) => void; children: ReactNode; label?: string;
-}) {
-  return <div className="select-wrap">
-    <select id={id} value={value} onChange={(event) => onChange(event.target.value)} aria-label={label}>{children}</select>
-    <ChevronDown size={15} aria-hidden />
+function requestBody(settings: Settings, webSearch = false) {
+  const { audience, history, algorithm, limit, topic, mailboxes } = settings;
+  return {
+    audience, history, algorithm, limit: Number(limit), topic,
+    ...(webSearch && topic === "backup" ? { mailboxes } : {}),
+  };
+}
+
+function RequestLine({ settings, webSearch }: { settings?: Settings; webSearch: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const endpoint = webSearch ? "/api/search" : "/api/recommend";
+  const payload = settings && JSON.stringify(requestBody(settings, webSearch));
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    setCopied(false);
+    setFailed(false);
+  }, [payload, endpoint]);
+
+  async function copy() {
+    if (!payload) return;
+    const escaped = payload.replaceAll("'", "'\\''");
+    try {
+      await navigator.clipboard.writeText(`curl -sS --json '${escaped}' '${window.location.origin}${endpoint}'`);
+      setCopied(true);
+      setFailed(false);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1750);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  return <div className="min-w-0">
+    <div className="flex h-11 w-fit max-w-full items-center gap-4 rounded-lg bg-[#141517] pr-1.5 pl-3.5 ring-1 ring-border dark:ring-white/8">
+      <code className="min-w-0 truncate font-mono text-[12px] text-white/90" title={payload}>
+        <span className="text-[#ff7a8f]">curl</span> <span className="text-[#9cc4ff]">--json</span>{" "}
+        <span className="text-[#a8e1b8]">{"'"}{payload ?? "{}"}{"'"}</span>{" "}
+        <span className="text-white/70">{endpoint}</span>
+      </code>
+      <button type="button" disabled={!payload} onClick={() => void copy()}
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-white/10 px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-white/16 disabled:opacity-50">
+        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        {copied ? "Скопировано" : "Скопировать запрос"}
+      </button>
+    </div>
+    {failed && <p className="mt-2 text-[12px] text-destructive" role="status">Буфер обмена недоступен.</p>}
   </div>;
+}
+
+function Summary({ bootstrap, settings }: { bootstrap?: Bootstrap; settings?: Settings }) {
+  const rows = [
+    { Icon: Database, label: "Каталог", value: bootstrap ? `${bootstrap.products.length} товаров` : "Загрузка…" },
+    { Icon: Code2, label: "Алгоритм", value: settings ? methods[settings.algorithm].label : "—" },
+    { Icon: Package, label: "Максимум карточек", value: settings?.limit ?? "—" },
+    { Icon: Globe, label: "Веб-поиск", value: bootstrap ? bootstrap.liveSearch ? "Доступен" : "Выключен" : "—" },
+  ];
+  return <section aria-label="Как устроено" className="grid content-start self-start border-y py-2 lg:border-y-0 lg:border-l lg:py-0 lg:pl-6">
+    <h2 className="flex h-8 items-center text-[12px] font-medium text-muted-foreground">Как устроено</h2>
+    <dl>
+      {rows.map(({ Icon, label, value }) => <div key={label} className="flex h-9 items-center gap-2.5 text-[13px]">
+        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <dt className="min-w-0 truncate">{label}</dt>
+        <dd className="tnum ml-auto shrink-0 text-right text-[13px] text-muted-foreground">{value}</dd>
+      </div>)}
+    </dl>
+  </section>;
+}
+
+function Select({ id, value, onChange, children }: {
+  id: string; value: string; onChange: (value: string) => void; children: ReactNode;
+}) {
+  return <span className="relative inline-flex min-w-0">
+    <select id={id} value={value} onChange={(event) => onChange(event.target.value)}
+      className="h-9 w-full min-w-0 appearance-none truncate rounded-lg border border-input bg-field pr-7 pl-2.5 text-[13px] outline-none transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30">
+      {children}
+    </select>
+    <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+  </span>;
 }
 
 function ProductCard({ item, onWhy }: { item: Item; onWhy: () => void }) {
@@ -164,12 +241,13 @@ export default function Studio() {
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchNotice, setSearchNotice] = useState("");
-  const [productQuery, setProductQuery] = useState("");
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [tab, setTab] = useState<"overview" | "products">("overview");
   const [saved, setSaved] = useState(false);
   const [trace, setTrace] = useState<string[]>([]);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const purchaseInput = useRef<HTMLInputElement>(null);
   const jobId = useRef("");
   const searchAttempt = useRef(0);
 
@@ -181,10 +259,9 @@ export default function Studio() {
       setBootstrap(data);
       setSettings(starting);
       setScenarioId(data.scenarios[0]?.id ?? "");
-      if (data.mode === "local-sirius") return;
       setApplied(starting);
       setBusy(true);
-      const initial = await api<Result>("/api/recommend", "POST", { ...starting, limit: Number(starting.limit) });
+      const initial = await api<Result>("/api/recommend", "POST", requestBody(starting));
       if (!active) return;
       setResult(initial);
       setTrace(initial.trace);
@@ -207,7 +284,7 @@ export default function Studio() {
     setResult(undefined);
     setApplied(next);
     try {
-      const data = await api<Result>("/api/recommend", "POST", { ...next, limit: Number(next.limit) });
+      const data = await api<Result>("/api/recommend", "POST", requestBody(next));
       setResult(data);
       setTrace(data.trace);
     } catch (failure) {
@@ -218,13 +295,13 @@ export default function Studio() {
   }
 
   async function search() {
-    if (!applied || searching) return;
+    if (!settings || !canSearch || searching) return;
     const attempt = ++searchAttempt.current;
     setSearching(true);
     setSearchNotice("");
     setError("");
     try {
-      const job = await api<{ id: string }>("/api/search", "POST", { ...applied, limit: Number(applied.limit) });
+      const job = await api<{ id: string }>("/api/search", "POST", requestBody(settings, true));
       if (attempt !== searchAttempt.current) {
         await api("/api/cancel", "POST", job);
         return;
@@ -271,23 +348,23 @@ export default function Studio() {
   const shown = applied ?? settings;
   const history = shown?.history.map((id) => productById.get(id)).filter((product): product is Product => Boolean(product)) ?? [];
   const items = result?.items ?? [];
-  const dirty = Boolean(settings && applied && JSON.stringify(settings) !== JSON.stringify(applied));
-  const matching = products.filter((product) => !settings?.history.includes(product.id) &&
-    `${product.name} ${product.id} ${product.article ?? ""} ${product.category}`.toLowerCase().includes(productQuery.trim().toLowerCase()));
+  const dirty = Boolean(settings && applied && JSON.stringify(requestBody(local ? { ...settings, topic: "auto" } : settings)) !==
+    JSON.stringify(requestBody(local ? { ...applied, topic: "auto" } : applied)));
   const algorithms = bootstrap?.algorithms ?? ["sirius", "copurchase", "popularity"] as Algorithm[];
   const account = shown?.audience === "b2c" ? "Частный покупатель" : "Покупатель для бизнеса";
   const canSearch = Boolean(local && bootstrap?.liveSearch && result && !items.length && result.status !== "error" && !dirty);
   const pending = busy || searching;
 
-  function chooseScenario(id: string, audience?: Audience) {
+  function chooseScenario(id: string) {
     const scenario = scenarios.find((entry) => entry.id === id);
     setScenarioId(scenario?.id ?? "");
-    setProductQuery("");
+    setCatalogOpen(false);
     setSettings((previous) => previous && ({
       ...previous,
-      audience: scenario?.audience ?? audience ?? previous.audience,
+      audience: scenario?.audience ?? previous.audience,
       history: scenario?.history ?? previous.history,
       topic: "auto",
+      mailboxes: "",
     }));
   }
 
@@ -301,55 +378,61 @@ export default function Studio() {
     const next = defaults(bootstrap);
     setSettings(next);
     setScenarioId(scenarios[0]?.id ?? "");
-    setProductQuery("");
+    setCatalogOpen(false);
     void run(next);
   }
 
-  return <>
-    <header className="app-header">
-      <div className="app-header-inner">
-        <div className="app-brand"><span className="brand-mark"><Sparkles size={18} strokeWidth={1.8} /></span><strong>Sirius</strong></div>
-        <span className="header-divider" aria-hidden />
-        <span className="header-section">Студия рекомендаций</span>
-        <a className="architecture-link" href="/architecture.svg" target="_blank" rel="noreferrer"><Network size={15} aria-hidden /> Архитектура <ArrowUpRight size={13} aria-hidden /></a>
-      </div>
-    </header>
+  function findProduct() {
+    setMobileSettingsOpen(true);
+    setCatalogOpen(true);
+    requestAnimationFrame(() => {
+      purchaseInput.current?.scrollIntoView({ block: "center" });
+      purchaseInput.current?.focus({ preventScroll: true });
+    });
+  }
 
-    <main className="studio">
-      <div className="studio-heading">
-        <div>
-          <h1>Рекомендации в личном кабинете</h1>
-          <p>Настройте сценарий и проверьте, какие товары увидит покупатель Softline.</p>
+  return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} unavailable={Boolean(error)}
+    ready={Boolean(settings)} onReset={reset} onFind={findProduct}
+    action={<Button size="sm" type="submit" form="studio-form" disabled={!settings || pending || (local && settings.history.length !== 1)}>
+      {busy ? <LoaderCircle className="spin" /> : <Sparkles aria-hidden />}
+      {busy ? "Подбираю товары…" : "Запустить подбор"}
+    </Button>}>
+    <div id="studio-top" className="mx-auto max-w-[1180px] px-5 pt-6 pb-24 sm:px-8">
+      <header className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+          <h1 className="text-[34px] leading-[1.08] font-semibold tracking-[-0.03em] sm:text-[40px]">
+            Рекомендации в кабинете
+            <br />
+            <span className="text-muted-foreground">Softline.</span>
+          </h1>
+          <p className="max-w-[560px] text-[15px] leading-relaxed text-pretty text-muted-foreground">
+            Выберите покупки и настройте подбор. Справа появится тот же блок рекомендаций, который увидит покупатель в макете кабинета.
+          </p>
+          <RequestLine settings={settings} webSearch={canSearch} />
         </div>
-        <span className={`mode-pill ${local ? "mode-local" : ""}`}>
-          {local ? <Cloud size={15} aria-hidden /> : <FlaskConical size={15} aria-hidden />}
-          {local ? "Локальный Sirius" : "Демонстрационные данные"}
-        </span>
-      </div>
+        <Summary bootstrap={bootstrap} settings={settings} />
+      </header>
 
-      <button type="button" className="mobile-settings-toggle" aria-expanded={mobileSettingsOpen} aria-controls="studio-settings"
-        onClick={() => setMobileSettingsOpen((open) => !open)}>
-        <SlidersHorizontal size={16} aria-hidden /> <span>Параметры подбора</span> <ChevronDown size={15} aria-hidden />
+      <button type="button" className="mt-8 flex h-9 w-full items-center gap-2 rounded-lg border px-2.5 text-[13px] font-medium lg:hidden"
+        aria-expanded={mobileSettingsOpen} aria-controls="studio-settings" onClick={() => { setCatalogOpen(false); setMobileSettingsOpen((open) => !open); }}>
+        <SlidersHorizontal className="size-4" aria-hidden /><span className="flex-1 text-left">Параметры подбора</span><ChevronDown className="size-4" aria-hidden />
       </button>
-      <div className="studio-grid">
-        <aside id="studio-settings" className={`settings${mobileSettingsOpen ? " settings-open" : ""}`} aria-label="Настройки подбора">
-          <div className="settings-header"><h2>Параметры подбора</h2><button type="button" className="icon-action" onClick={reset} disabled={!settings || pending} title="Сбросить параметры" aria-label="Сбросить параметры"><RotateCcw size={15} /></button></div>
-          {!settings ? <div role={error ? "alert" : "status"} className="settings-card loading-card">
+      <div className="grid gap-8 max-lg:mt-3 lg:mt-8 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
+        <aside id="studio-settings" className={`min-w-0 ${mobileSettingsOpen ? "block" : "hidden lg:block"}`} aria-label="Параметры подбора">
+          {!settings ? <div role={error ? "alert" : "status"} className="grid gap-2 border-y py-4 text-muted-foreground">
             {error || "Загружаю сценарии…"}
-            {error && <button type="button" className="underlined" onClick={() => window.location.reload()}>Повторить</button>}
-          </div> : <form onSubmit={(event) => { event.preventDefault(); void run(settings); }} className="settings-panes">
-            <button className="run-button" disabled={pending || (local && settings.history.length !== 1)} type="submit">
-              {busy ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} aria-hidden />}
-              {busy ? "Подбираю товары…" : "Запустить подбор"}
-            </button>
-            {dirty && <p className="field-help pending-settings" role="status">Запустите подбор, чтобы применить новые настройки.</p>}
-            <div className="settings-card">
+            {error && <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => window.location.reload()}>Повторить</Button>}
+          </div> : <form id="studio-form" onSubmit={(event) => { event.preventDefault(); void run(settings); }} className="grid min-w-0 content-start gap-3">
+            <div className="border-y">
               <Panel title="Профиль клиента">
                 <Field label="Аудитория">
                   <Segmented label="Аудитория" value={settings.audience}
                     options={[{ value: "b2b", label: "B2B · Компания" }, { value: "b2c", label: "B2C · Частное лицо" }]}
                     onChange={(audience) => {
-                      if (audience !== settings.audience) chooseScenario(scenarios.find((entry) => entry.audience === audience)?.id ?? "", audience);
+                      if (audience !== settings.audience) {
+                        setSettings({ ...settings, audience });
+                        setScenarioId("");
+                      }
                     }} />
                 </Field>
                 {scenarios.some((entry) => entry.audience === settings.audience) && <Field label="Сценарий" htmlFor="scenario">
@@ -359,42 +442,30 @@ export default function Studio() {
                       <option key={entry.id} value={entry.id}>{entry.label}</option>)}
                   </Select>
                 </Field>}
-                <Field label="История покупок" htmlFor="product-query">
-                  <div className="history-chips">
-                    {settings.history.map((id) => <div className="history-chip" key={id}>
-                      <Package size={14} aria-hidden /><span>{productById.get(id)?.name ?? id}</span>
-                      <button type="button" className="icon-action" aria-label={`Убрать ${productById.get(id)?.name ?? id}`}
-                        onClick={() => editHistory(settings.history.filter((entry) => entry !== id))}><X size={13} /></button>
-                    </div>)}
-                    {settings.history.length === 0 && <span className="field-help">История пуста</span>}
-                  </div>
-                  <div className="search-field"><Search size={15} aria-hidden />
-                    <input id="product-query" placeholder="Название или артикул" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} />
-                  </div>
-                  <div className="history-add">
-                    <Select id="product-choice" label={local ? "Выбрать товар" : "Добавить товар"} value="" onChange={(id) => {
-                      if (!local && settings.history.length >= 20) return;
-                      editHistory(local ? [id] : [...settings.history, id]);
-                      setProductQuery("");
-                    }}>
-                      <option value="" disabled>{matching.length ? local ? "Выбрать товар" : "Добавить товар" : "Совпадений нет"}</option>
-                      {matching.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
-                    </Select>
-                  </div>
-                  {local && <p className="field-help">Один точный артикул за запуск.</p>}
+                <Field label="История покупок" htmlFor="purchase-search" aside={<span className="tnum ml-auto text-xs text-muted-foreground">{settings.history.length} выбрано</span>}>
+                  <PurchasePicker products={products} selected={settings.history} local={local}
+                    inputRef={purchaseInput} open={catalogOpen} onOpenChange={setCatalogOpen} onChange={editHistory} />
                 </Field>
               </Panel>
-              <Panel title="Настройки выдачи">
+              <Panel title="Параметры скрипта">
                 <Field label="Алгоритм" htmlFor="algorithm">
                   <Select id="algorithm" value={settings.algorithm}
-                    onChange={(algorithm) => setSettings({ ...settings, algorithm: algorithm as Algorithm, topic: "auto" })}>
+                    onChange={(algorithm) => setSettings({ ...settings, algorithm: algorithm as Algorithm, topic: "auto", mailboxes: "" })}>
                     {algorithms.map((key) => <option value={key} key={key}>{methods[key].label}</option>)}
                   </Select>
-                  <p className="field-help">{methods[settings.algorithm].description}</p>
+                  <p className="text-xs leading-snug text-muted-foreground">{methods[settings.algorithm].description}</p>
                 </Field>
-                {settings.algorithm === "sirius" && bootstrap && <Field label="Направление" htmlFor="topic">
-                  <Select id="topic" value={settings.topic} onChange={(topic) => setSettings({ ...settings, topic })}>
+                {settings.algorithm === "sirius" && bootstrap && <Field label={local ? "Направление веб-поиска" : "Направление подбора"} htmlFor="topic">
+                  <Select id="topic" value={settings.topic} onChange={(topic) => setSettings({ ...settings, topic, mailboxes: "" })}>
                     {bootstrap.topics.map((topic) => <option value={topic.id} key={topic.id}>{topic.label}</option>)}
+                  </Select>
+                </Field>}
+                {local && bootstrap?.liveSearch && settings.topic === "backup" && <Field label="Количество почтовых ящиков" htmlFor="mailboxes">
+                  <Select id="mailboxes" value={settings.mailboxes} onChange={(mailboxes) => setSettings({ ...settings, mailboxes: mailboxes as Mailboxes })}>
+                    <option value="">Неизвестно</option>
+                    <option value="5">5 ящиков</option>
+                    <option value="25">25 ящиков</option>
+                    <option value="0">Почта не используется</option>
                   </Select>
                 </Field>}
                 <Field label="Лимит карточек">
@@ -404,11 +475,16 @@ export default function Studio() {
                 </Field>
               </Panel>
             </div>
+            {dirty && <p className="px-1 text-xs text-muted-foreground" role="status">Запустите подбор, чтобы применить новые параметры.</p>}
+            <button type="button" onClick={reset} disabled={pending}
+              className="inline-flex w-fit items-center gap-1.5 px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+              <RotateCcw className="size-3.5" aria-hidden /> Вернуть настройки по умолчанию
+            </button>
           </form>}
         </aside>
 
-        <div className="preview-column">
-          <BrowserFrame title="Предпросмотр кабинета" address="store.softline.ru / Личный кабинет" onReload={() => { if (settings) void run(settings); }}>
+        <div id="preview" className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+          <BrowserFrame title="Превью" address="store.softline.ru / Личный кабинет" onReload={() => { if (settings) void run(settings); }}>
             <div className="account">
               <header className="account-header">
                 <div className="account-brand"><span className="account-logo"><Box size={19} strokeWidth={1.8} /></span><div><strong>Softline</strong><small>Личный кабинет</small></div></div>
@@ -465,7 +541,7 @@ export default function Studio() {
           </details>
         </div>
       </div>
-    </main>
+    </div>
     <ReasonDialog item={selectedItem} onClose={() => setSelectedItem(null)} />
-  </>;
+  </StudioShell>;
 }

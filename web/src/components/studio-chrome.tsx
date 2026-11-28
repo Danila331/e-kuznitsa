@@ -2,23 +2,20 @@
 
 import { Lock, Monitor, RotateCcw, Smartphone } from "lucide-react";
 import { type ElementType, type ReactNode, useId, useState } from "react";
+import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 // Adapted from the Widget Studio in Danila331/mts-ai.
 export function Panel({
   title,
-  description,
   children,
 }: {
   title: string;
-  description?: string;
   children: ReactNode;
 }) {
   return (
     <section className="grid gap-4 border-t py-4 first:border-t-0">
-      <header>
-        <h2 className="text-[14px] font-medium">{title}</h2>
-        {description && <p className="mt-1 text-xs leading-snug text-muted-foreground">{description}</p>}
-      </header>
+      <h2 className="text-[14px] font-medium">{title}</h2>
       {children}
     </section>
   );
@@ -27,21 +24,20 @@ export function Panel({
 export function Field({
   label,
   htmlFor,
+  aside,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="grid gap-2">
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className="text-[13px] font-medium">
-          {label}
-        </label>
-      ) : (
-        <span className="text-[13px] font-medium">{label}</span>
-      )}
+      <div className="flex items-baseline gap-2">
+        {htmlFor ? <Label htmlFor={htmlFor} className="text-[13px]">{label}</Label> : <span className="text-[13px] font-medium">{label}</span>}
+        {aside}
+      </div>
       {children}
     </div>
   );
@@ -131,15 +127,13 @@ export function BrowserFrame({
             <Lock className="size-3 shrink-0" aria-hidden="true" />
             <span className="truncate text-foreground/80">{address}</span>
           </div>
-          <button
-            type="button"
-            onClick={onReload}
-            aria-label="Обновить превью"
-            title="Обновить превью"
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger render={<button type="button" onClick={onReload} aria-label="Обновить превью"
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" />}>
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>Обновить превью</TooltipContent>
+          </Tooltip>
         </div>
         <div className="relative flex justify-center bg-muted">
           <div

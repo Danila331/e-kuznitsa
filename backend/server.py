@@ -75,8 +75,9 @@ class Handler(BaseHTTPRequestHandler):
                 params = engine.parse_request(self.request_body())
                 return 200, adapter.recommend(*params) if adapter else engine.recommend(*params)
             if adapter and path == '/api/search':
-                params = engine.parse_request(self.request_body())
-                return 202, adapter.search(*params)
+                body = self.request_body()
+                params = engine.parse_request(body)
+                return 202, adapter.search(*params, mailboxes=body.get('mailboxes', ''))
             if adapter and path == '/api/cancel':
                 obj = self.request_body()
                 key = obj.get('id') if isinstance(obj, dict) else None

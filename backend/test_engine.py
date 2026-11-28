@@ -56,7 +56,10 @@ class PrivateAdapterTests(unittest.TestCase):
         fake.side_effect = [self.listing, {'id': key}, {'status': 'running', 'trace': [], 'result': None},
                             {'status': 'finished', 'trace': events, 'result': {'status': 'ok', 'cards': [source, {**source, 'id': 2}]}}]
         adapter = LocalSirius()
-        self.assertEqual(adapter.search('b2b', ['DEMO-A'], 'sirius', 1, 'backup'), {'id': key})
+        self.assertEqual(adapter.search('b2b', ['DEMO-A'], 'sirius', 1, 'backup', mailboxes='5'), {'id': key})
+        fake.assert_called_with('/api/search', {'sku': 'DEMO-A', 'segment': 'B2B', 'intent': 'backup', 'units': '5'})
+        with self.assertRaises(ValueError):
+            adapter.search('b2b', ['DEMO-A'], 'sirius', 1, 'backup', mailboxes='50')
         self.assertEqual(adapter.progress(key)['status'], 'running')
         result = adapter.progress(key)['result']
         self.assertEqual(result['status'], 'found')

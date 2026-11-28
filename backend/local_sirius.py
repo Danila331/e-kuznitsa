@@ -192,8 +192,12 @@ class LocalSirius:
         detail = 'Товар отсутствует в обучающем срезе.' if not ranked['known'] else 'После проверки связей, наличия и аудитории подходящих предложений нет.'
         return response([], trace, 'empty', detail)
 
-    def search(self, audience, history, algorithm, limit, topic):
+    def search(self, audience, history, algorithm, limit, topic, *, mailboxes=''):
+        if mailboxes not in ('', '0', '5', '25'):
+            raise ValueError('Для резервного копирования укажите 0, 5 или 25 почтовых ящиков.')
         payload, anchor = self.prepare(audience, history, algorithm, topic)
+        if topic == 'backup' and mailboxes:
+            payload['units'] = mailboxes
         reply = upstream('/api/search', payload)
         key = reply.get('id') if isinstance(reply, dict) else None
         if not valid_job_id(key):
