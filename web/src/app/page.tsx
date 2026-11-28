@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowDown, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, Copy,
+  ArrowDown, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, ChevronRight, Copy,
   Cloud, DatabaseBackup, FileText, LayoutGrid, Link2, LoaderCircle, Mail,
   Network, Package, PanelRight, RotateCcw, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, X,
 } from "lucide-react";
@@ -58,9 +58,9 @@ type Art = keyof typeof artIcons;
 
 function artFor(item: Item): Art {
   if (item.art && Object.hasOwn(artIcons, item.art)) return item.art as Art;
-  const text = item.category?.toLowerCase() || "";
+  const text = [item.category, item.name].join(" ").toLowerCase();
   if (/резерв|копир/.test(text)) return "backup";
-  if (/безопас|защит|антивир/.test(text)) return "security";
+  if (/безопас|защит|антивир|endpoint|security|kaspersky|касперск|dr\.web|доктор веб/.test(text)) return "security";
   if (/почт/.test(text)) return "mail";
   if (/офис/.test(text)) return "office";
   if (/сет/.test(text)) return "network";
@@ -150,22 +150,23 @@ function ProductCard({ item, onWhy }: { item: Item; onWhy: () => void }) {
   const art = artFor(item);
   const Icon = artIcons[art];
   const productUrl = safeLink(item.productUrl);
+  const category = item.category === "Предложение Softline" ? undefined : item.category;
+  const reason = item.reason.replace(/^Основание в снимке Sirius:\s*/, "");
+
   return (
     <article className="offer">
-      <div className={`offer-art art-${art}`} aria-hidden>
-        <div className="art-grid" />
-        <div className="art-square art-square-back" />
-        <div className="art-square art-square-front"><Icon size={30} strokeWidth={1.65} /></div>
+      <div className="offer-meta">
+        <span className={`offer-icon art-${art}`} aria-hidden><Icon size={20} strokeWidth={1.7} /></span>
+        {category && <span className="offer-category">{category}</span>}
       </div>
-      <div className="offer-body">
-        <span className="offer-category">{item.category || "Программное обеспечение"}</span>
-        <h4>{item.name}</h4>
-        {item.license && <p className="offer-license">{item.license}</p>}
-        <p className="offer-reason">{item.reason}</p>
-        <div className="offer-actions">
-          <button type="button" onClick={onWhy}>Почему это здесь <ArrowUpRight size={14} aria-hidden /></button>
-          {productUrl && <a aria-label={`Открыть ${item.name} в каталоге`} href={productUrl} target="_blank" rel="noreferrer"><ShoppingBag size={15} /></a>}
-        </div>
+      <h4 title={item.name}>{item.name}</h4>
+      {item.license && <p className="offer-license">{item.license}</p>}
+      <p className="offer-reason">{reason}</p>
+      <div className="offer-actions">
+        <button type="button" onClick={onWhy}>Почему это здесь <ChevronRight size={14} aria-hidden /></button>
+        {productUrl && <a aria-label={`Открыть ${item.name} в каталоге`} href={productUrl} target="_blank" rel="noreferrer">
+          <ArrowUpRight size={16} aria-hidden />
+        </a>}
       </div>
     </article>
   );
@@ -459,7 +460,7 @@ export default function Studio() {
         </Sheet>}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
-        <BrowserFrame title="Превью" address="store.softline.ru / Личный кабинет"
+        <BrowserFrame title="Превью" address="Демо · Личный кабинет Softline"
           onReload={() => { if (applied) void run(applied); }}
           leading={<>{navigation}{!desktop && <Button type="button" size="sm" variant="outline" onClick={() => setMobileSettingsOpen(true)}>
             <SlidersHorizontal /> Параметры
@@ -481,17 +482,14 @@ export default function Studio() {
                 {tab === "overview" ? <>
                   <div className="account-hero">
                     <div className="account-hero-copy">
-                      <span><span aria-hidden /> Демонстрационный кабинет</span>
                       <h2>Ваши IT-решения</h2>
-                      <p>Продукты, лицензии и рекомендации по вашим покупкам.</p>
+                      <p>Управляйте приобретёнными продуктами и находите полезные дополнения.</p>
                     </div>
                   </div>
                   <section aria-labelledby="recommendations-title" className="recommendations">
                     <div className="rec-heading">
-                      <span className="rec-symbol"><Sparkles size={19} strokeWidth={1.8} aria-hidden /></span>
-                      <div><h3 id="recommendations-title">Вам может подойти</h3>
-                        <p>Подборка с пояснением к каждому товару.</p>
-                      </div>
+                      <h3 id="recommendations-title">Вам может подойти</h3>
+                      {items.length > 0 && <span className="rec-count">{items.length} {items.length === 1 ? "товар" : "товара"}</span>}
                     </div>
                     <div className="rec-results" aria-busy={pending} aria-live="polite">
                       {items.length > 0 ? <div className="offers">{items.map((item) => <ProductCard key={item.id} item={item} onWhy={() => setSelectedItem(item)} />)}</div> :
@@ -517,7 +515,6 @@ export default function Studio() {
                   </li>)}</ul> : <p>В этом сценарии у покупателя нет истории.</p>}
                 </section>}
               </div>
-              <footer className="account-footer"><span>Предпросмотр личного кабинета</span><span>Sirius · {shown?.audience?.toUpperCase() ?? "B2B"}</span></footer>
             </div>
         </BrowserFrame>
       </div>
