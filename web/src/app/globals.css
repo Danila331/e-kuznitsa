@@ -396,3 +396,22 @@ button:not(:disabled), summary { cursor: pointer; }
   background-image: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 26%, transparent) 0.7px, transparent 0.7px);
   background-size: 16px 16px;
 }
+
+.live-cabinet { display: flex; flex: 1; flex-direction: column; width: 100%; min-width: 0; background: var(--background); color: var(--foreground); }
+.live-cabinet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); }
+.live-cabinet-placement { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.live-cabinet-placement label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); }
+.live-cabinet-placement input { width: clamp(52px, 17cqi, 110px); accent-color: var(--primary); }
+.live-cabinet-message { padding: 10px; color: var(--muted-foreground); font-size: 13px; }
+.live-cabinet-empty { flex: 1; min-height: 260px; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; background: var(--surface); }
+.live-cabinet-empty svg { color: var(--muted-foreground); }
+.live-cabinet-empty h3 { font-weight: 650; }
+.live-cabinet-empty p { max-width: 46ch; font-size: 13px; color: var(--muted-foreground); }
+.live-cabinet-stage { position: relative; isolation: isolate; }
+.live-cabinet-stage :is(video, img) { display: block; width: 100%; height: auto; }
+.live-cabinet-cards { position: absolute; inset-inline: min(12px, 2%); max-height: 68%; overflow: auto; padding: 10px; border: 1px solid var(--account-line); border-radius: 10px; color: var(--account-text); background: var(--account-surface); color-scheme: light; box-shadow: 0 4px 14px #153f3722; }
+.live-cabinet-label { display: block; margin-bottom: 3px; font-size: 11px; font-weight: 650; color: var(--account-accent); }
+.live-cabinet-cards .recommendations { margin-top: 0; }
+.live-cabinet-cards .offer-art { display: none; }
+.live-cabinet-cards .rec-heading { margin-bottom: 8px; }
+.live-cabinet-cards .rec-empty { padding-block: 10px; }
