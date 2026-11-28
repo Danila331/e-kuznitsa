@@ -14,7 +14,6 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ArchitectureView } from "@/components/architecture-view";
 import { RunPanel, type RunPhase } from "@/components/run-panel";
-import { ArchivePreview, type ArchivedPage } from "@/components/archive-preview";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 type Audience = "b2b" | "b2c";
@@ -26,7 +25,6 @@ type Bootstrap = {
   scenarios: Scenario[];
   topics: { id: string; label: string }[];
   liveSearch?: boolean;
-  previewArchive?: ArchivedPage;
 };
 type Item = Product & {
   reason: string; relation: string; sourceName: string; sourceUrl?: string;
@@ -449,31 +447,6 @@ export default function Studio() {
   const debug = <RunPanel phase={phase} rankTrace={rankTrace} webTrace={webTrace} searched={searched}
     cardCount={items.length} error={error} onClose={() => setDebugOpen(false)} onCancel={() => void cancelSearch()} />;
 
-  const recommendations =
-  <section aria-labelledby="recommendations-title" className="recommendations">
-    <div className="rec-heading">
-      <span className="rec-symbol"><Sparkles size={19} strokeWidth={1.8} aria-hidden /></span>
-      <div><h3 id="recommendations-title">Вам может подойти</h3>
-        <p>Подборка с пояснением к каждому товару.</p>
-      </div>
-    </div>
-    <div className="rec-results" aria-busy={pending} aria-live="polite">
-      {items.length > 0 ? <div className="offers">{items.map((item) => <ProductCard key={item.id} item={item} onWhy={() => setSelectedItem(item)} />)}</div> :
-        <div className="rec-empty">
-          <span className="empty-icon">{pending ? <LoaderCircle className="spin" size={22} /> : <Package size={22} strokeWidth={1.6} />}</span>
-          <strong>{phase === "searching" ? "Проверяем открытые источники"
-            : phase === "ranking" ? "Подбираем предложения"
-            : phase === "cancelled" ? "Веб-поиск остановлен"
-            : phase === "error" ? "Подбор не завершился"
-            : result ? "Подходящих рекомендаций пока нет" : "Подборка появится здесь"}</strong>
-          <p>{phase === "searching" ? "Ищем подтверждение товарной связи и подходящее предложение."
-            : phase === "ranking" ? "Sirius проверяет историю покупок."
-            : phase === "cancelled" ? "Можно изменить параметры и запустить подбор снова."
-            : error || result?.detail || "Выберите покупку и запустите подбор."}</p>
-        </div>}
-    </div>
-  </section>;
-
   return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} unavailable={Boolean(error)}
     ready={Boolean(settings)} onReset={reset} onFind={findProduct} view={view}>
     {(navigation) => view === "architecture" ? <ArchitectureView navigation={navigation} /> : <div className="flex h-full min-h-0 min-w-0">
@@ -486,7 +459,7 @@ export default function Studio() {
         </Sheet>}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
-        <BrowserFrame title="Превью" address={bootstrap?.previewArchive ? `Из ZIP · ${bootstrap.previewArchive.title}` : "Макет личного кабинета Softline"}
+        <BrowserFrame title="Превью" address="store.softline.ru / Личный кабинет"
           onReload={() => { if (applied) void run(applied); }}
           leading={<>{navigation}{!desktop && <Button type="button" size="sm" variant="outline" onClick={() => setMobileSettingsOpen(true)}>
             <SlidersHorizontal /> Параметры
@@ -495,7 +468,7 @@ export default function Studio() {
             onClick={() => setDebugOpen(!debugOpen)} aria-pressed={debugOpen}>
             {pending ? <LoaderCircle className="spin" /> : <PanelRight />} Ход подбора
           </Button>}>
-            {bootstrap?.previewArchive ? <ArchivePreview page={bootstrap.previewArchive}>{recommendations}</ArchivePreview> : <div className="account">
+            <div className="account">
               <header className="account-header">
                 <div className="account-brand"><span className="account-logo"><Box size={19} strokeWidth={1.8} /></span><div><strong>Softline</strong><small>Личный кабинет</small></div></div>
                 <span className="account-profile"><span className="account-avatar" aria-hidden>{shown?.audience === "b2c" ? "Ч" : "Б"}</span><span>{account}</span></span>
@@ -513,7 +486,29 @@ export default function Studio() {
                       <p>Продукты, лицензии и рекомендации по вашим покупкам.</p>
                     </div>
                   </div>
-                  {recommendations}
+                  <section aria-labelledby="recommendations-title" className="recommendations">
+                    <div className="rec-heading">
+                      <span className="rec-symbol"><Sparkles size={19} strokeWidth={1.8} aria-hidden /></span>
+                      <div><h3 id="recommendations-title">Вам может подойти</h3>
+                        <p>Подборка с пояснением к каждому товару.</p>
+                      </div>
+                    </div>
+                    <div className="rec-results" aria-busy={pending} aria-live="polite">
+                      {items.length > 0 ? <div className="offers">{items.map((item) => <ProductCard key={item.id} item={item} onWhy={() => setSelectedItem(item)} />)}</div> :
+                        <div className="rec-empty">
+                          <span className="empty-icon">{pending ? <LoaderCircle className="spin" size={22} /> : <Package size={22} strokeWidth={1.6} />}</span>
+                          <strong>{phase === "searching" ? "Проверяем открытые источники"
+                            : phase === "ranking" ? "Подбираем предложения"
+                            : phase === "cancelled" ? "Веб-поиск остановлен"
+                            : phase === "error" ? "Подбор не завершился"
+                            : result ? "Подходящих рекомендаций пока нет" : "Подборка появится здесь"}</strong>
+                          <p>{phase === "searching" ? "Ищем подтверждение товарной связи и подходящее предложение."
+                            : phase === "ranking" ? "Sirius проверяет историю покупок."
+                            : phase === "cancelled" ? "Можно изменить параметры и запустить подбор снова."
+                            : error || result?.detail || "Выберите покупку и запустите подбор."}</p>
+                        </div>}
+                    </div>
+                  </section>
                 </> : <section className="purchased" aria-labelledby="purchased-title">
                   <button type="button" className="back-link" onClick={() => setTab("overview")}><ArrowLeft size={15} /> К обзору</button>
                   <h2 id="purchased-title">Мои продукты</h2>
@@ -523,7 +518,7 @@ export default function Studio() {
                 </section>}
               </div>
               <footer className="account-footer"><span>Предпросмотр личного кабинета</span><span>Sirius · {shown?.audience?.toUpperCase() ?? "B2B"}</span></footer>
-            </div>}
+            </div>
         </BrowserFrame>
       </div>
       {docked ? debugOpen && <aside className="w-[288px] shrink-0 border-l 2xl:w-[320px]" aria-label="Журнал подбора">{debug}</aside> :

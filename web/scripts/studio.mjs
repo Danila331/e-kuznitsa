@@ -1,8 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
-import { parseArgs } from "node:util";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -12,12 +10,7 @@ if (!existsSync(next)) {
   process.exit(1);
 }
 const python = process.env.STUDIO_PYTHON || (process.platform === "win32" ? "python" : "python3");
-const { values } = parseArgs({ options: {
-  "local-sirius": { type: "boolean" },
-  "preview-archive": { type: "string" },
-} });
-const serverArgs = values["local-sirius"] ? ["--local-sirius"] : [];
-if (values["preview-archive"]) serverArgs.push("--preview-archive", resolve(values["preview-archive"]));
+const live = process.argv.includes("--local-sirius") ? ["--local-sirius"] : [];
 const children = [];
 let stopping = false;
 
@@ -40,5 +33,5 @@ function launch(command, args, cwd) {
 
 process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
-launch(python, ["-B", "backend/server.py", ...serverArgs], root);
+launch(python, ["-B", "backend/server.py", ...live], root);
 launch(process.execPath, [next, "dev", "--hostname", "127.0.0.1", "--port", "3002"], web);

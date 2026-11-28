@@ -396,7 +396,3 @@ button:not(:disabled), summary { cursor: pointer; }
   background-image: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 26%, transparent) 0.7px, transparent 0.7px);
   background-size: 16px 16px;
 }
-
-.archive-preview { width: 100%; min-width: 0; }
-.archive-preview iframe { display: block; width: 100%; height: clamp(490px, calc(100dvh - 130px), 1000px); border: 0; background: #fff; }
-.archive-preview p[role="alert"] { padding: 14px; color: var(--destructive); }
