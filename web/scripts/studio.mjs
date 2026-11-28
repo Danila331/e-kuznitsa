@@ -11,6 +11,8 @@ if (!existsSync(next)) {
 }
 const python = process.env.STUDIO_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const live = process.argv.includes("--local-sirius") ? ["--local-sirius"] : [];
+const apiPort = process.env.STUDIO_API_PORT || "8772";
+const webPort = process.env.STUDIO_WEB_PORT || "3002";
 const children = [];
 let stopping = false;
 
@@ -33,5 +35,5 @@ function launch(command, args, cwd) {
 
 process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
-launch(python, ["-B", "backend/server.py", ...live], root);
-launch(process.execPath, [next, "dev", "--hostname", "127.0.0.1", "--port", "3002"], web);
+launch(python, ["-B", "backend/server.py", "--port", apiPort, ...live], root);
+launch(process.execPath, [next, process.argv.includes("--production") ? "start" : "dev", "--hostname", "127.0.0.1", "--port", webPort], web);

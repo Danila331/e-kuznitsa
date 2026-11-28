@@ -12,8 +12,9 @@ import { StudioShell } from "@/components/studio-shell";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { BenchmarkView } from "@/components/benchmark-view";
 import { ArchitectureView } from "@/components/architecture-view";
-import { RunPanel, type RunPhase } from "@/components/run-panel";
+import { RunPanel, type ProtocolItem, type RunPhase } from "@/components/run-panel";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 type Audience = "b2b" | "b2c";
@@ -24,21 +25,24 @@ type Bootstrap = {
   products: Product[];
   scenarios: Scenario[];
   topics: { id: string; label: string }[];
-  liveSearch?: boolean;
+  liveSearch?: boolean; modelName?: string;
+  multiHistory?: boolean;
 };
 type Item = Product & {
   reason: string; relation: string; sourceName: string; sourceUrl?: string;
   anchorName?: string; art?: string; license?: string; vendor?: string;
   productUrl?: string; evidence?: string;
+  evidenceSources?: { item_id: string; name: string; later_buyers: number; shared_baskets: number; similar: boolean }[];
 };
 type Result = {
   items: Item[]; trace: string[]; status: "found" | "empty" | "error"; detail: string; searchId?: string;
+  protocolTop3?: ProtocolItem[];
 };
 type Mailboxes = "" | "0" | "5" | "25";
-type Settings = { audience: Audience; history: string[]; limit: Limit; topic: string; mailboxes: Mailboxes };
+type Settings = { audience: Audience; history: string[]; ages: Record<string, string>; limit: Limit; topic: string; mailboxes: Mailboxes; searchSku: string };
 type Job = { status: string; trace: string[]; result: Result | null };
 
-type WorkspaceView = "studio" | "architecture";
+type WorkspaceView = "studio" | "architecture" | "benchmark";
 
 function subscribeToView(listener: () => void) {
   window.addEventListener("hashchange", listener);
@@ -46,7 +50,8 @@ function subscribeToView(listener: () => void) {
 }
 
 function readView(): WorkspaceView {
-  return window.location.hash === "#architecture" ? "architecture" : "studio";
+  const view = window.location.hash.slice(1);
+  return view === "architecture" || view === "benchmark" ? view : "studio";
 }
 
 function initialView(): WorkspaceView {
@@ -98,13 +103,20 @@ function defaults(bootstrap: Bootstrap): Settings {
   return {
     audience: scenario?.audience ?? "b2b",
     history: scenario?.history ?? (bootstrap.products[0] ? [bootstrap.products[0].id] : []),
-    limit: "3", topic: "auto", mailboxes: "",
+    ages: {}, limit: "3", topic: "auto", mailboxes: "", searchSku: "",
   };
 }
 
 function requestBody(settings: Settings) {
-  const { audience, history, limit, topic, mailboxes } = settings;
-  return { audience, history, algorithm: "sirius", limit: Number(limit), topic, ...(topic === "backup" && mailboxes ? { mailboxes } : {}) };
+  const { audience, history, ages, limit, topic, mailboxes, searchSku } = settings;
+  const overrides = Object.fromEntries(history.flatMap((id) => {
+    const text = ages[id];
+    if (text === undefined || text === "26") return [];
+    return [[id, text.trim() === "" ? null : Number(text)]];
+  }));
+  return { audience, history, algorithm: "sirius", limit: Number(limit), topic,
+    ...(Object.keys(overrides).length ? { history_ages: overrides } : {}),
+    ...(topic === "backup" && mailboxes ? { mailboxes } : {}), ...(searchSku ? { search_sku: searchSku } : {}) };
 }
 
 function CopyRequest({ settings }: { settings: Settings }) {
@@ -198,6 +210,19 @@ function ReasonDialog({ item, onClose }: { item: Item | null; onClose: () => voi
         </li>)}
       </ol>
       {item.evidence && <blockquote className="source-quote">{item.evidence}</blockquote>}
+      {Boolean(item.evidenceSources?.length) && <details className="mt-3 text-sm">
+        <summary className="cursor-pointer font-medium">Основания по покупкам</summary>
+        <ul className="mt-2 grid gap-2">
+          {item.evidenceSources?.map((source) => <li className="wrap-anywhere" key={source.item_id}>
+            <strong>{source.name}</strong>
+            <span className="block text-muted-foreground">{[
+              source.later_buyers ? `Купили позже · ${source.later_buyers}` : "",
+              source.shared_baskets ? `Совместные корзины · ${source.shared_baskets}` : "",
+              source.similar ? "Сходное название" : "",
+            ].filter(Boolean).join(" · ")}</span>
+          </li>)}
+        </ul>
+      </details>}
       {item.sourceName && <div className="source-line"><Link2 size={15} aria-hidden />
         {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">{item.sourceName} <ArrowUpRight size={14} /></a> : <span>{item.sourceName}</span>}
       </div>}
@@ -270,6 +295,7 @@ export default function Studio() {
 
   const pending = phase === "ranking" || phase === "searching";
   const local = bootstrap?.mode === "local-sirius";
+  const single = local && !bootstrap.multiHistory;
   const products = bootstrap?.products ?? [];
   const scenarios = bootstrap?.scenarios ?? [];
   const productById = new Map(products.map((product) => [product.id, product]));
@@ -280,7 +306,7 @@ export default function Studio() {
   const account = shown?.audience === "b2c" ? "Частный покупатель" : "Покупатель для бизнеса";
 
   async function run(next: Settings) {
-    if (activeRun.current || (local && next.history.length !== 1)) return;
+    if (activeRun.current || (local && !next.history.length)) return;
     runNumber.current += 1;
     const current: { jobId?: string } = {};
     activeRun.current = current;
@@ -314,7 +340,7 @@ export default function Studio() {
         setWebTrace(update.trace);
         if (update.status === "finished") {
           if (!update.result) throw new Error("Поиск завершился без ответа.");
-          setResult(update.result);
+          setResult({ ...update.result, protocolTop3: initial.protocolTop3 });
           setError(update.result.status === "error" ? update.result.detail : "");
           setPhase(update.result.status === "error" ? "error" : "done");
           return;
@@ -351,12 +377,14 @@ export default function Studio() {
     if (!scenario || !settings) return;
     setScenarioId(id);
     setCatalogOpen(false);
-    setSettings({ ...settings, audience: scenario.audience, history: scenario.history, topic: "auto", mailboxes: "" });
+    setSettings({ ...settings, audience: scenario.audience, history: scenario.history, ages: {}, topic: "auto", mailboxes: "", searchSku: "" });
   }
 
   function editHistory(ids: string[]) {
     setScenarioId("");
-    setSettings((previous) => previous && ({ ...previous, history: ids }));
+    setSettings((previous) => previous && ({ ...previous, history: ids,
+      ages: Object.fromEntries(Object.entries(previous.ages).filter(([id]) => ids.includes(id))),
+      searchSku: ids.includes(previous.searchSku) ? previous.searchSku : "" }));
   }
 
   function reset() {
@@ -364,12 +392,12 @@ export default function Studio() {
     setSettings(defaults(bootstrap));
     setScenarioId(scenarios[0]?.id ?? "");
     setCatalogOpen(false);
-    if (view === "architecture") window.location.hash = "#studio";
+    if (view !== "studio") window.location.hash = "#studio";
     if (!desktop) setMobileSettingsOpen(true);
   }
 
   function findProduct() {
-    if (view === "architecture") window.location.hash = "#studio";
+    if (view !== "studio") window.location.hash = "#studio";
     if (!desktop) setMobileSettingsOpen(true);
     setCatalogOpen(true);
   }
@@ -409,12 +437,23 @@ export default function Studio() {
                 <option key={entry.id} value={entry.id}>{entry.label}</option>)}
             </Select>
           </Field>}
-          <Field label="История покупок" htmlFor="purchase-search" aside={local && <span className="ml-auto text-[12px] text-muted-foreground">1 товар</span>}>
-            <PurchasePicker products={products} selected={settings.history} local={local}
+          <Field label="История покупок" htmlFor="purchase-search" aside={local && <span className="ml-auto text-[12px] text-muted-foreground">{settings.history.length} SKU</span>}>
+            <PurchasePicker products={products} selected={settings.history} single={single}
+              ages={local && !single ? settings.ages : undefined}
+              onAgeChange={(id, value) => {
+                setScenarioId("");
+                setSettings({ ...settings, ages: { ...settings.ages, [id]: value } });
+              }}
               inputRef={purchaseInput} open={catalogOpen} onOpenChange={setCatalogOpen} onChange={editHistory} />
           </Field>
         </Panel>
         <Panel title="Условия подбора">
+          {local && bootstrap.liveSearch && settings.history.length > 1 && <Field label="Товар для веб-поиска" htmlFor="search-sku">
+            <Select id="search-sku" value={settings.searchSku} onChange={(searchSku) => setSettings({ ...settings, searchSku })}>
+              <option value="">Самая недавняя покупка</option>
+              {settings.history.map((sku) => <option value={sku} key={sku}>{productById.get(sku)?.display || productById.get(sku)?.name || sku}</option>)}
+            </Select>
+          </Field>}
           {bootstrap && <Field label={local ? "Направление веб-поиска" : "Направление подбора"} htmlFor="topic">
             <Select id="topic" value={settings.topic} onChange={(topic) => setSettings({ ...settings, topic, mailboxes: "" })}>
               {bootstrap.topics.map((topic) => <option value={topic.id} key={topic.id}>{topic.label}</option>)}
@@ -434,7 +473,7 @@ export default function Studio() {
               onChange={(limit) => setSettings({ ...settings, limit })} />
           </Field>
           <div className="grid gap-2">
-            <Button type="submit" className="w-full" disabled={pending || (local && settings.history.length !== 1)}>
+            <Button type="submit" className="w-full" disabled={pending || (local && !settings.history.length)}>
               {pending ? <LoaderCircle className="spin" /> : <Sparkles aria-hidden />}
               {pending ? "Подбор выполняется…" : "Запустить подбор"}
             </Button>
@@ -445,12 +484,12 @@ export default function Studio() {
     </form>}
   </section>;
 
-  const debug = <RunPanel phase={phase} rankTrace={rankTrace} webTrace={webTrace} searched={searched}
+  const debug = <RunPanel phase={phase} rankTrace={rankTrace} protocolTop3={result?.protocolTop3} webTrace={webTrace} searched={searched}
     cardCount={items.length} error={error} onClose={() => setDebugOpen(false)} onCancel={() => void cancelSearch()} />;
 
-  return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} unavailable={Boolean(error)}
+  return <StudioShell mode={bootstrap?.mode} count={products.length} liveSearch={bootstrap?.liveSearch} modelName={bootstrap?.modelName} unavailable={Boolean(error)}
     ready={Boolean(settings)} onReset={reset} onFind={findProduct} view={view}>
-    {(navigation) => view === "architecture" ? <ArchitectureView navigation={navigation} /> : <div className="flex h-full min-h-0 min-w-0">
+    {(navigation) => view === "benchmark" ? <BenchmarkView navigation={navigation} /> : view === "architecture" ? <ArchitectureView navigation={navigation} /> : <div className="flex h-full min-h-0 min-w-0">
       {desktop ? <aside className="w-[296px] shrink-0 border-r 2xl:w-[320px]" aria-label="Настройки стенда">{settingsPanel}</aside> :
         <Sheet open={mobileSettingsOpen} onOpenChange={(open) => { setMobileSettingsOpen(open); if (!open) setCatalogOpen(false); }}>
           <SheetContent side="left" showCloseButton={false} className="w-[min(360px,100vw)]! max-w-none gap-0 p-0">

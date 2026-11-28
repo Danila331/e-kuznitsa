@@ -100,7 +100,7 @@ for baskets in PURCHASES.values():
             COPURCHASE[anchor][target] += 1
 
 
-def parse_request(body):
+def parse_request(body, *, history_limit=30):
     if not isinstance(body, dict):
         raise ValueError('Требуется объект с параметрами.')
     audience = body.get('audience')
@@ -110,8 +110,8 @@ def parse_request(body):
     limit = body.get('limit')
     if audience not in ('b2b', 'b2c'):
         raise ValueError('Укажите тип клиента B2B или B2C.')
-    if not isinstance(history, list) or len(history) > 30 or not all(isinstance(key, str) and 0 < len(key) <= 200 for key in history):
-        raise ValueError('Передайте список до 30 идентификаторов покупок.')
+    if not isinstance(history, list) or len(history) > history_limit or not all(isinstance(key, str) and 0 < len(key) <= 200 for key in history):
+        raise ValueError(f'Передайте список до {history_limit} идентификаторов покупок.')
     if algorithm not in ALGORITHMS:
         raise ValueError('Выберите алгоритм из списка.')
     if not isinstance(topic, str) or topic not in TOPICS:
