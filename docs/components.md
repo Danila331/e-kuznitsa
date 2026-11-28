@@ -1,0 +1,20 @@
+# Происхождение и компоненты Sirius 2.2
+
+**Предыдущая наработка.** Интерфейсный каркас адаптирован из Widget Studio проекта МТС EnergyTool, собственной разработки участника Danila331. Автор разрешил использовать её в этом хакатоне. Переиспользованы оболочка студии, панель навигации, верхняя строка, рамка предпросмотра, семь UI-компонентов (`button`, `dropdown-menu`, `input`, `kbd`, `label`, `sheet`, `tooltip`) и хук `use-media-query`. [Исходная ревизия Widget Studio](https://github.com/Danila331/mts-ai/tree/b50a260af8a54127da27f7bc0e5379c0d94d249b) · [Коммит адаптации](https://github.com/Danila331/e-kuznitsa/commit/18dc460b09481d63636bd1cb68b73411f6452486)
+
+**За спринт.** Реализованы подготовка индекса, товарный граф, обучение и бэктест Sirius, один топ‑3 по всей истории B2B и B2C, поиск первоисточников при пустой выдаче и проверка витринных предложений. В студию добавлены ввод истории с давностью покупок, карточки с объяснениями, диаграмма и таблица бэктеста. Для кейса использованы обезличенная выгрузка и baseline организатора, публичный каталог Softline и открытая документация производителей. [Движок и воспроизведение](../sirius/README.md)
+
+| Слой | Компоненты и версии | Лицензии upstream |
+| --- | --- | --- |
+| Веб-приложение | Next.js 16.4.6, React и React DOM 19.3.0 | MIT. [Next.js](https://github.com/vercel/next.js/blob/canary/license.md) · [React](https://github.com/facebook/react/blob/main/LICENSE) |
+| UI | Base UI `@base-ui/react` 1.9.0, `next-themes` 0.4.6, `cn` 0.5.2, `class-variance-authority` 0.7.1 | MIT для [Base UI](https://github.com/mui/base-ui), [next-themes](https://www.npmjs.com/package/next-themes/v/0.4.6) и [cn](https://www.npmjs.com/package/cn/v/0.5.2). Apache-2.0 для [class-variance-authority](https://www.npmjs.com/package/class-variance-authority/v/0.7.1). |
+| Иконки и шрифты | `lucide-react` 1.71.0, `geist` 1.9.2 (Geist Sans и Geist Mono) | Lucide — ISC, иконки из Feather — MIT. OFL-1.1 для шрифтов Geist, поставляемых через npm-пакет. [Lucide](https://lucide.dev/license) · [Geist](https://github.com/vercel/geist-font#license) |
+| Сборка UI | Tailwind CSS и `@tailwindcss/postcss` 4.3.3, TypeScript 5.9.3 | MIT для [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss/blob/main/LICENSE). Apache-2.0 для [TypeScript](https://github.com/microsoft/TypeScript/blob/main/LICENSE.txt). |
+| HTTP и данные | Waitress 3.0.2, NumPy 2.3.5, SQLite FTS5, pypdf 7.2.0 | [Waitress](https://pypi.org/project/waitress/3.0.2/) — ZPL-2.1. [NumPy](https://github.com/numpy/numpy/blob/v2.3.5/LICENSE.txt) и [pypdf](https://pypi.org/project/pypdf/7.2.0/) — BSD-3-Clause. [SQLite](https://sqlite.org/copyright.html) — общественное достояние. |
+| Подготовка XLSX | openpyxl 3.1.5 | [MIT](https://pypi.org/project/openpyxl/3.1.5/). |
+| Локальный инференс | llama.cpp b12758, Qwen2.5‑1.5B‑Instruct GGUF Q4_K_M | [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/b12758/LICENSE) — MIT. [Модель Qwen](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) — Apache-2.0. |
+| Базовые слои | Node.js 22 из `node:22-bookworm-slim`, CPython 3.12 из `python:3.12-slim-trixie`, Tini | [Node.js](https://github.com/nodejs/node/blob/v22.x/LICENSE) — MIT для основного кода и отдельные лицензии встроенных компонентов. [CPython](https://docs.python.org/3.12/license.html) — PSF License Version 2 и уведомления о включённых компонентах. [Tini](https://github.com/krallin/tini/blob/master/LICENSE) — MIT. Базовые образы включают пакеты Debian с собственными лицензиями. |
+
+Версии веб-зависимостей закреплены в [package-lock.json](../web/package-lock.json), зависимости Python и модель — в [Dockerfile](../Dockerfile) и [requirements.txt](../sirius/requirements.txt).
+
+В исследовании использовались CatBoost 1.2.8 и локальные эксперименты с MLX 0.32.5 и MLX LM 0.32.2. Они находятся вне серверной поставки. [CatBoost, Apache-2.0](https://github.com/catboost/catboost/blob/v1.2.8/LICENSE) · [MLX, MIT](https://github.com/ml-explore/mlx/blob/main/LICENSE) · [MLX LM, MIT](https://github.com/ml-explore/mlx-lm/blob/main/LICENSE)

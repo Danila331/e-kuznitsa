@@ -18,11 +18,22 @@ type BenchmarkRow = {
   cohort: string; segment: string; method: string; clients: number;
   precision_at_3_pct: number | null; fill_rate_pct: number | null; variant_share_pct: number | null;
 };
+type StorefrontAudit = {
+  measured_at: string;
+  clients: number;
+  filled_before: number;
+  filled_after: number;
+  hits_before: number;
+  hits_after: number;
+};
+type BenchmarkReport = { metrics: BenchmarkRow[]; storefront_audit?: StorefrontAudit };
 const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+const delta = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "Europe/Moscow" });
 
 export function BenchmarkView({ navigation }: { navigation: ReactNode }) {
   const [metric, setMetric] = useState<(typeof metrics)[number]>(metrics[0]);
-  const [rows, setRows] = useState<BenchmarkRow[]>();
+  const [report, setReport] = useState<BenchmarkReport>();
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -30,10 +41,12 @@ export function BenchmarkView({ navigation }: { navigation: ReactNode }) {
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Чтение отчёта не удалось.");
-        setRows(data.metrics);
+        setReport(data);
       }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, []);
+  const rows = report?.metrics;
+  const audit = report?.storefront_audit;
   const groups = rows?.filter((row) => row.method === "sirius") ?? [];
   return <section className="flex h-full min-h-0 flex-col" aria-labelledby="evaluation-title">
     <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
@@ -71,7 +84,18 @@ export function BenchmarkView({ navigation }: { navigation: ReactNode }) {
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">Группа A включает клиентов с историей и хотя бы одним новым товаром на проверке. Группа B входит в A и содержит клиентов с одним уникальным товаром в истории. Для каждого клиента рассчитывается один общий топ‑3.</p></>}
+        <p className="text-sm leading-relaxed text-muted-foreground">Группа A включает клиентов с историей и хотя бы одним новым товаром на проверке. Группа B входит в A и содержит клиентов с одним уникальным товаром в истории. Для каждого клиента рассчитывается один общий топ‑3.</p>
+        {audit && <section aria-labelledby="storefront-audit-title" className="space-y-2 rounded-lg border p-4">
+          <h3 id="storefront-audit-title" className="font-semibold">Витрина при холодном старте</h3>
+          <p className="text-sm text-muted-foreground">Замер {date.format(new Date(audit.measured_at))}. Подгруппа из {audit.clients} клиентов B2B группы B с пустой выдачей совместных покупок.</p>
+          <p className="text-sm"><strong>{audit.filled_before}/{audit.clients} → {audit.filled_after}/{audit.clients} клиентов с карточками</strong> после веб-поиска ({delta.format(100 * (audit.filled_after - audit.filled_before) / audit.clients)} п. п.).</p>
+          <p className="text-sm">Точные попадания до и после поиска — {audit.hits_before} → {audit.hits_after} из {3 * audit.clients} позиций.</p>
+          <p className="text-sm text-muted-foreground">Замер использует более поздний снимок витрины. Покрытие визитов в личном кабинете и конверсия требуют отдельного измерения.</p>
+        </section>}
+        <aside aria-label="Ограничения оценки" className="space-y-1 text-sm leading-relaxed text-muted-foreground">
+          <p>Бэктест оценивает точные совпадения по item_id до проверки карточек. Для витрины используется более поздний снимок каталога и наличия. Веб-поиск в бэктест не входит.</p>
+          <p>Профили клиентов в выгрузке не имеют истории изменений. Признаки B2B, в том числе отрасль и сегмент, могли обновиться после отсечки.</p>
+        </aside></>}
       </div>
     </main>
   </section>;

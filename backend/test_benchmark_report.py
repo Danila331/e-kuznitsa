@@ -31,6 +31,17 @@ class BenchmarkReportTest(unittest.TestCase):
             answer=report(path)
             self.assertEqual(len(answer['metrics']),18)
             self.assertNotIn('not for display',json.dumps(answer))
+            self.assertNotIn('storefront_audit', answer)
+            audit = {'cohort': 'B_B2B_empty_copurchase', 'measured_at': '2026-11-28T04:20:03.241+00:00',
+                     'clients': 4, 'filled_before': 2, 'filled_after': 3, 'hits_before': 1, 'hits_after': 1}
+            path.write_text(json.dumps({'metrics':rows,'storefront_audit':{**audit,'private_marker':'not for display'}}))
+            self.assertEqual(report(path)['storefront_audit'], audit)
+            for optional in (None, {}, {'clients': 0}, {**audit, 'clients': True}, {**audit, 'filled_after': 5},
+                             {**audit, 'hits_before': 10}, {**audit, 'measured_at': 'invalid'},
+                             {**audit, 'measured_at': '2026-11-28T04:20:03'}, {**audit, 'cohort': 'other'}):
+                with self.subTest(optional=optional):
+                    path.write_text(json.dumps({'metrics':rows,'storefront_audit':optional}))
+                    self.assertNotIn('storefront_audit', report(path))
             rows[-1]['method']='popularity'
             path.write_text(json.dumps({'metrics':rows}))
             with self.assertRaises(ValueError):
